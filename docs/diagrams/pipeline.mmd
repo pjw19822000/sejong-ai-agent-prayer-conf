@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant P as 참석자
+    participant G as Guard(규칙 필터)
+    participant O as Orchestrator
+    participant C as Classifier
+    participant I as Inquiry(RAG+도구)
+    participant OB as Outbox(모의)
+    P->>G: "지금 목원대 정문인데 셔틀이 안 보여요 급해요"
+    G-->>O: 통과 (광고·인증번호·자기응답 아님)
+    O->>C: 분류 요청
+    C-->>O: 일정·셔틀 / 긴급도 높음 / needs_human=true
+    O->>I: 응대 요청 (+ 최근 24시간 대화)
+    I->>I: get_shuttle_schedule(오늘) 도구 호출
+    I-->>O: 셔틀 시간·승하차 위치 + v0 템플릿(첫 인사·맺음말)
+    O->>OB: 담당자 알림 [긴급]
+    O->>OB: 참석자 답장

@@ -1,0 +1,221 @@
+"""Streamlit 시연 화면: 기도 컨퍼런스 운영 에이전트.
+
+실행:  streamlit run src/app.py
+13장 Agent13 의 Streamlit UI(채팅 + Supervisor 계획 표시 + 사이드바 시스템 상태)를 바탕으로
+문의 시뮬레이터·리포트·리마인더·발송함 탭을 더했습니다.
+※ 화면의 모든 문의·참석자는 예시(가상) 데이터이며, 실제 문자·카카오톡은 보내지 않습니다.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import sys
+from datetime import date, datetime, time
+from pathlib import Path
+
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # src/ 를 import 경로에 추가
+
+from prayer_agent.agents.reminder import RULES  # noqa: E402
+from prayer_agent.config import DATA_DIR  # noqa: E402
+from prayer_agent.llm import provider_label  # noqa: E402
+from prayer_agent.orchestrator import Orchestrator  # noqa: E402
+from prayer_agent.outbox import clear_outbox, read_outbox  # noqa: E402
+
+# 페이지 기본 설정 (넓은 화면 레이아웃: 왼쪽 입력 / 오른쪽 결과를 나란히 보여 주기 위함)
+st.set_page_config(page_title="기도 컨퍼런스 운영 에이전트", page_icon="🙏", layout="wide")
+
+
+@st.cache_resource
+def get_system() -> Orchestrator:
+    """오케스트레이터는 한 번만 만들어 재사용합니다 (지식베이스 색인 비용 절약)."""
+    return Orchestrator()
+
+
+system = get_system()
+
+
+def describe(result) -> str:
+    """trace 결과(dict 또는 문자열)를 한 줄 설명으로 바꿉니다. (JSON 을 그대로 보여 주면 화면이 너무 길어짐)"""
+    if not isinstance(result, dict):
+        return str(result)
+    if "category" in result:
+        return (f"분야 `{result['category']}` · 긴급도 `{result['urgency']}` · 감정 `{result['sentiment']}` · "
+                f"담당자 확인 `{'필요' if result['needs_human'] else '불필요'}`  \n_{result['reason']}_")
+    if "answered" in result:
+        tools = ", ".join(result["tools"]) or "-"
+        src = "<br>".join(result["sources"][:2])
+        return f"{'근거 답변' if result['answered'] else '근거 없음 → 사무실 안내'} · 사용 도구 `{tools}`" + (
+            f"  \n근거: {src}" if src else "")
+    return str(result)
+
+
+def phone_bubble(text: str) -> str:
+    """답장을 휴대폰 말풍선처럼 보여 줍니다 (줄바꿈 유지, HTML 이스케이프)."""
+    safe = html.escape(text)
+    return ("<div style='background:#fee500;border-radius:14px;padding:12px 14px;white-space:pre-wrap;"
+            f"font-size:15px;line-height:1.55;max-width:460px;color:#222'>{safe}</div>")
+
+# 예시 문의(가상 데이터) - 선택 상자에 넣어 시연을 빠르게 합니다.
+samples = json.loads((DATA_DIR / "sample_inquiries.json").read_text(encoding="utf-8"))["logs"]
+
+# ---------------- 사이드바 ----------------
+# 현재 LLM 모드, 등록된 에이전트, 시뮬레이션 기준 시각(리마인더·셔틀 판단에 쓰임)을 보여 줍니다.
+with st.sidebar:
+    st.header("⚙️ 시스템 상태")
+    st.markdown(f"**LLM 모드**  \n`{provider_label()}`")
+    st.metric("등록 에이전트", len(system.registry.agents))
+    for name, desc in system.registry.list_agents():
+        st.caption(f"• **{name}** — {desc}")
+    st.divider()
+    st.subheader("🕒 기준 시각 (시뮬레이션)")
+    # ?date=2027-08-03 처럼 주소로 기준 날짜를 줄 수 있습니다 (시연 영상 촬영·자동 스크린샷용).
+    default_day = date.fromisoformat(st.query_params.get("date", "2027-07-26"))
+    sim_date = st.date_input("날짜", value=default_day)
+    sim_time = st.time_input("시각", value=time(10, 0))
+    now = datetime.combine(sim_date, sim_time)
+    left = (date(2027, 8, 2) - sim_date).days
+    st.caption(f"행사까지 D-{left}" if left > 0 else ("오늘 행사 시작(D-day)" if left == 0 else f"행사 {1 - left}일째"))
+    # 초기화: 발송함 파일 삭제 + 대화 메모리 + 리마인더 중복 방지 키를 모두 비웁니다.
+    if st.button("🔄 시연 초기화 (발송함·대화 기록 비우기)"):
+        clear_outbox()
+        system.store.clear()
+        system.registry.get("reminder").sent_keys.clear()
+        st.success("초기화했습니다.")
+    st.warning("모든 문의·참석자는 **예시(가상) 데이터**입니다.\n실제 문자·카톡은 보내지 않고 '발송함'에만 기록합니다.")
+
+st.title("🙏 기도 컨퍼런스 운영 에이전트")
+st.caption("v0 규칙·템플릿 자동응답 → 멀티 에이전트(분류 · RAG 응대 · 리포트 · 리마인더 · 홍보)로 발전시킨 버전")
+
+# 시연 흐름과 같은 순서의 탭 6개
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+    ["📱 문의 자동응대", "🧭 운영자 명령", "📊 운영 리포트", "⏰ 리마인더", "📮 발송함(모의)", "📣 홍보 문구"])
+
+# ---------------- 1. 문의 자동응대 ----------------
+# 왼쪽: 문의 입력 / 오른쪽: 오케스트레이터가 남긴 단계별 trace 와 최종 답장
+with tab1:
+    st.subheader("들어온 문자·카톡을 에이전트가 처리하는 과정")
+    c1, c2 = st.columns([1, 1])
+    with c1:
+        # 예시 문의를 고르면 입력칸이 채워지고, 직접 입력도 할 수 있습니다.
+        pick = st.selectbox("예시 문의 고르기", ["(직접 입력)"] + [s["message"] for s in samples])
+        message = st.text_area("문의 내용", value="" if pick == "(직접 입력)" else pick, height=90)
+        channel = st.radio("채널", ["sms", "kakao"], horizontal=True)
+        sender = st.text_input("발신자(가짜 번호)", value="010-0000-1234")
+        go = st.button("📨 수신 시뮬레이션", type="primary")
+    with c2:
+        # 버튼을 누르면 오케스트레이터의 '문의 자동응대' 파이프라인을 실행합니다.
+        if go and message.strip():
+            with st.status("에이전트 처리 중…", expanded=True) as status:
+                result = system.handle_incoming(channel, sender, message, now=now)
+                for t in result["trace"]:
+                    st.markdown(f"**{t['step']}** — {describe(t['result'])}")
+                status.update(label=f"처리 완료: {result['status']}", state="complete", expanded=True)
+            if result.get("reply"):
+                st.markdown("**📤 보낼 답장 (발송함에 기록)**")
+                st.html(phone_bubble(result["reply"]))  # st.html: 마크다운 해석 없이 그대로 표시
+            else:
+                st.warning(f"답장하지 않음 — {result.get('reason')}")
+
+# ---------------- 2. 운영자 명령 ----------------
+# 13장 Streamlit 채팅 UI 와 같은 구조: 계획(판단 근거·실행 모드·작업 목록) → 에이전트별 결과 → 요약
+with tab2:
+    st.subheader("운영자가 자연어로 일을 시키면 Supervisor 가 계획을 세워 에이전트에게 나눠 줍니다")
+    st.caption("예) 이번 주 문의 통계 리포트 만들고 참석자 리마인더도 보내줘 / 카카오톡 홍보 문구 써줘 / 외부숙소 2인실 요금 알려줘")
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    for m in st.session_state.messages:
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"])
+    # 사용자가 입력하면: 기록 → 화면 표시 → system.run() → 계획·결과 표시 → 기록
+    if prompt := st.chat_input("무엇을 도와드릴까요?"):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        with st.chat_message("assistant"):
+            with st.status("> 작업 처리 중...", expanded=True) as status:
+                result = system.run(prompt, {"now": now.isoformat()})
+                st.write(f"판단 근거: {result['plan'].reasoning}")
+                st.write(f"실행 모드: {result['plan'].execution_mode}")
+                for i, task in enumerate(result["plan"].tasks, 1):
+                    st.write(f"{i}. [{task.agent}] {task.task}")
+                for r in result["results"]:
+                    if r.status == "success":
+                        st.success(f"[{r.agent_name}] {r.message}")
+                    else:
+                        st.error(f"[{r.agent_name}] {r.message} ({r.error})")
+                status.update(label="> 모든 작업 완료!", state="complete", expanded=True)
+            st.markdown(result["summary"])
+        st.session_state.messages.append({"role": "assistant", "content": result["summary"]})
+
+# ---------------- 3. 운영 리포트 ----------------
+# 리포트 에이전트를 직접 호출해 지표·그래프·FAQ 제안을 보여 주고 PDF 를 내려받게 합니다.
+with tab3:
+    st.subheader("문의 기록 → 통계 → 요약·FAQ 제안 → PDF")
+    # 지표(metric) 4개 → 분야별 막대그래프 → 요약 → FAQ 제안/할 일 → PDF 다운로드 순서로 보여 줍니다.
+    if st.button("📊 리포트 생성"):
+        with st.spinner("리포트 작성 중…"):
+            out = system.registry.get("report").make_report()
+        rep, stats = out["report"], out["stats"]
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("전체 수신", stats["total_received"])
+        m2.metric("필터 제외", stats["filtered_out"])
+        m3.metric("자동 답변율(예시 로그)", f"{stats['answer_rate']}%")
+        m4.metric("담당자 확인", stats["needs_human"])
+        st.bar_chart({c: n for c, n in stats["by_category"]}, horizontal=True)
+        st.markdown(f"**{rep['title']}**\n\n{rep['summary']}")
+        cc1, cc2 = st.columns(2)
+        cc1.markdown("**FAQ 추가 제안**\n" + "\n".join(f"- {x}" for x in rep["faq_suggestions"]))
+        cc2.markdown("**오늘 할 일**\n" + "\n".join(f"- {x}" for x in rep["action_items"]))
+        if out["pdf_path"]:
+            st.download_button("📄 PDF 다운로드", Path(out["pdf_path"]).read_bytes(),
+                               file_name=Path(out["pdf_path"]).name, mime="application/pdf")
+
+# ---------------- 4. 리마인더 ----------------
+# 사이드바 기준 시각으로 규칙을 평가합니다. 같은 날 같은 규칙은 다시 보내지 않습니다.
+with tab4:
+    st.subheader("기준 시각에 조건을 통과한 참석자에게만 맞춤 안내")
+    with st.expander("규칙 목록 보기"):
+        for r in RULES:
+            st.write(f"• `{r.rule_id}` {r.title} — {r.facts}")
+    agent = system.registry.get("reminder")
+    st.dataframe([a.model_dump() for a in agent.load_attendees()], use_container_width=True)
+    # plan() 으로 조건을 평가한 뒤 send() 로 발송함에 넣습니다 (두 단계로 나눠 테스트하기 쉽게).
+    if st.button("⏰ 조건 평가 → 발송함에 넣기"):
+        reminders = agent.plan(now)
+        if not reminders:
+            st.info("지금 기준으로 보낼 리마인더가 없습니다 (발송 허용 시간 09~21시, 이미 보낸 건 제외).")
+        else:
+            agent.send(reminders, now)
+            st.success(f"{len(reminders)}건을 발송함(모의)에 넣었습니다.")
+            st.dataframe([r.model_dump() for r in reminders], use_container_width=True)
+
+# ---------------- 5. 발송함 ----------------
+# outputs/outbox.jsonl 의 최근 기록. 답장·담당자 알림·리마인더가 모두 여기에 쌓입니다.
+with tab5:
+    st.subheader("모의 발송함 — 실제 발송은 기존 MacroDroid 파이프라인이 담당")
+    rows = read_outbox()  # 최신 기록이 위로 오도록 뒤집어서 읽습니다.
+    if rows:
+        st.dataframe([{k: r[k] for k in ("time", "kind", "recipient", "channel", "text", "status")} for r in rows],
+                     use_container_width=True)
+    else:
+        st.info("아직 기록이 없습니다.")
+
+# ---------------- 6. 홍보 ----------------
+# 채널별 길이 제한에 맞춘 홍보 문구와 (선택) gTTS 안내 음성
+with tab6:
+    st.subheader("채널별 홍보 문구 (+ 안내 음성)")
+    ch = st.radio("채널", ["문자", "카카오톡", "SNS"], horizontal=True)
+    tts = st.checkbox("안내 음성(mp3)도 만들기 (gTTS, 인터넷 필요)")
+    if st.button("📣 문구 생성"):
+        promo = system.registry.get("promo")  # 레지스트리에서 꺼내 직접 호출 (Supervisor 없이)
+        text = promo.write(ch)
+        st.text_area("결과", text, height=120)
+        if tts:
+            audio = promo.to_speech(text)
+            if audio:
+                st.audio(audio)
+            else:
+                st.error("음성 생성에 실패했습니다 (네트워크 확인).")

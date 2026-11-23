@@ -1,0 +1,21 @@
+flowchart TB
+    U["참석자 문자 / 카카오톡 문의"] --> MD["기존 시스템(v0) MacroDroid<br/>운영자 휴대폰에서 수신·발송"]
+    MD -->|"수신 메시지 전달"| G
+    ADM["운영자 · Streamlit 대시보드"] -->|"자연어 명령"| O
+
+    subgraph AG["기도 컨퍼런스 운영 에이전트 (이번 프로젝트 · Python · LangChain)"]
+        G["Guard · 광고/인증번호/자기응답 필터"] --> O{{"Orchestrator + Supervisor(TaskPlan)"}}
+        O --> R[("Agent Registry")]
+        R --> C["Classifier<br/>분야·긴급도·감정<br/>(Pydantic 구조화)"]
+        R --> I["Inquiry<br/>RAG + Tool Calling"]
+        R --> RP["Report<br/>통계·FAQ 제안·PDF"]
+        R --> RM["Reminder<br/>조건부 맞춤 안내"]
+        R --> P["Promo<br/>홍보 문구·TTS"]
+        I --> KB[("지식베이스<br/>FAISS / BM25")]
+        I --> T["Tools<br/>셔틀·요금·연락처·D-day"]
+        I --> M[("대화 메모리 24h")]
+        I --> OB[["Outbox · 모의 발송함"]]
+        RM --> OB
+        O -->|"긴급·불만·미답변 알림"| OB
+    end
+    OB -.->|"실제 발송은 기존 파이프라인 담당"| MD

@@ -1,0 +1,61 @@
+{
+ "_note": "예시 데이터(가상 참석자). 실제 인물이 아닙니다.",
+ "attendees": [
+  {
+   "attendee_id": "A01",
+   "name": "김예시",
+   "role": "평신도",
+   "channel": "sms",
+   "lodging": "외부숙소",
+   "room_type": "4인실 4명",
+   "paid": false,
+   "has_car": false
+  },
+  {
+   "attendee_id": "A02",
+   "name": "이샘플",
+   "role": "목사",
+   "channel": "kakao",
+   "lodging": "외부숙소",
+   "room_type": "2인실 2명",
+   "paid": true,
+   "has_car": true
+  },
+  {
+   "attendee_id": "A03",
+   "name": "박테스트",
+   "role": "사모",
+   "channel": "sms",
+   "lodging": "내부숙소",
+   "paid": true,
+   "with_children": true
+  },
+  {
+   "attendee_id": "A04",
+   "name": "최가상",
+   "role": "전도사",
+   "channel": "kakao",
+   "lodging": "직접 해결",
+   "paid": true,
+   "has_car": true
+  },
+  {
+   "attendee_id": "A05",
+   "name": "정데모",
+   "role": "평신도",
+   "channel": "sms",
+   "lodging": "내부숙소",
+   "paid": true,
+   "group_name": "예시교회"
+  },
+  {
+   "attendee_id": "A06",
+   "name": "한모의",
+   "role": "선교사",
+   "channel": "sms",
+   "lodging": "외부숙소",
+   "room_type": "2인실 1명 타성도동숙",
+   "paid": false
+  }
+ ]
+}

@@ -1,0 +1,293 @@
+{
+ "_note": "예시 데이터(가상). 실제 문의·실제 연락처가 아닙니다. 발신자 번호는 010-0000-xxxx 가짜 번호입니다.",
+ "logs": [
+  {
+   "id": 1,
+   "time": "2027-07-20T15:09:00",
+   "channel": "kakao",
+   "sender": "010-0000-1000",
+   "message": "등록비 있나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 2,
+   "time": "2027-07-21T09:04:00",
+   "channel": "sms",
+   "sender": "010-0000-1001",
+   "message": "외부숙소 4인실 4명이면 얼마예요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 3,
+   "time": "2027-07-22T15:37:00",
+   "channel": "sms",
+   "sender": "010-0000-1002",
+   "message": "화요일 아침 셔틀 몇 시에 있어요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 4,
+   "time": "2027-07-23T22:13:00",
+   "channel": "sms",
+   "sender": "010-0000-1003",
+   "message": "침구류 가져가야 하나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 5,
+   "time": "2027-07-24T10:27:00",
+   "channel": "kakao",
+   "sender": "010-0000-1004",
+   "message": "식권은 어디서 사요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 6,
+   "time": "2027-07-25T10:15:00",
+   "channel": "sms",
+   "sender": "010-0000-1005",
+   "message": "아이들 맡길 곳 있나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 7,
+   "time": "2027-07-26T22:27:00",
+   "channel": "sms",
+   "sender": "010-0000-1006",
+   "message": "주차 가능한가요? 차 가져가려고요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 8,
+   "time": "2027-07-20T10:14:00",
+   "channel": "sms",
+   "sender": "010-0000-1007",
+   "message": "환불 언제까지 되나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 9,
+   "time": "2027-07-21T19:03:00",
+   "channel": "sms",
+   "sender": "010-0000-1008",
+   "message": "단체 등록은 어떻게 하나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 10,
+   "time": "2027-07-22T09:35:00",
+   "channel": "sms",
+   "sender": "010-0000-1009",
+   "message": "첫 강의 몇 시예요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 11,
+   "time": "2027-07-23T14:26:00",
+   "channel": "sms",
+   "sender": "010-0000-1010",
+   "message": "기숙사 입금했는데 확인 문자가 아직도 안 와요. 왜 연락이 없나요?",
+   "answered": false,
+   "skipped": false
+  },
+  {
+   "id": 12,
+   "time": "2027-07-24T22:07:00",
+   "channel": "kakao",
+   "sender": "010-0000-1011",
+   "message": "명단에 한 명 추가하고 싶은데 수정 어떻게 해요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 13,
+   "time": "2027-07-25T22:52:00",
+   "channel": "sms",
+   "sender": "010-0000-1012",
+   "message": "강사님 사모님도 오시나요?",
+   "answered": false,
+   "skipped": false
+  },
+  {
+   "id": 14,
+   "time": "2027-07-26T10:37:00",
+   "channel": "sms",
+   "sender": "010-0000-1013",
+   "message": "교회 근처 맛집 추천해주세요",
+   "answered": false,
+   "skipped": false
+  },
+  {
+   "id": 15,
+   "time": "2027-07-20T15:06:00",
+   "channel": "sms",
+   "sender": "010-0000-1014",
+   "message": "반려견 데려가도 되나요?",
+   "answered": false,
+   "skipped": false
+  },
+  {
+   "id": 16,
+   "time": "2027-07-21T09:39:00",
+   "channel": "sms",
+   "sender": "010-0000-1015",
+   "message": "가족이랑 같이 자고 싶어요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 17,
+   "time": "2027-07-22T20:43:00",
+   "channel": "kakao",
+   "sender": "010-0000-1016",
+   "message": "지금 목원대 정문인데 셔틀이 안 보여요 급해요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 18,
+   "time": "2027-07-23T15:29:00",
+   "channel": "kakao",
+   "sender": "010-0000-1017",
+   "message": "가방을 잃어버렸어요 본관 2층에 두고 온 것 같아요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 19,
+   "time": "2027-07-24T15:19:00",
+   "channel": "sms",
+   "sender": "010-0000-1018",
+   "message": "감사합니다~",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 20,
+   "time": "2027-07-25T11:44:00",
+   "channel": "sms",
+   "sender": "010-0000-1019",
+   "message": "네 알겠습니다 수고하세요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 21,
+   "time": "2027-07-26T10:36:00",
+   "channel": "kakao",
+   "sender": "010-0000-1020",
+   "message": "[광고] 여름 특가 숙박 50% 할인",
+   "answered": null,
+   "skipped": true
+  },
+  {
+   "id": 22,
+   "time": "2027-07-20T22:31:00",
+   "channel": "kakao",
+   "sender": "010-0000-1021",
+   "message": "[Web발신] 인증번호 482913 를 입력해주세요",
+   "answered": null,
+   "skipped": true
+  },
+  {
+   "id": 23,
+   "time": "2027-07-21T20:18:00",
+   "channel": "sms",
+   "sender": "010-0000-1022",
+   "message": "엄마 오늘 저녁 뭐 먹어?",
+   "answered": null,
+   "skipped": true
+  },
+  {
+   "id": 24,
+   "time": "2027-07-22T10:32:00",
+   "channel": "kakao",
+   "sender": "010-0000-1023",
+   "message": "와이파이 비번 알려주세요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 25,
+   "time": "2027-07-23T11:48:00",
+   "channel": "kakao",
+   "sender": "010-0000-1024",
+   "message": "샤워 시설 있나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 26,
+   "time": "2027-07-24T11:59:00",
+   "channel": "kakao",
+   "sender": "010-0000-1025",
+   "message": "교재 가격은요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 27,
+   "time": "2027-07-25T19:02:00",
+   "channel": "sms",
+   "sender": "010-0000-1026",
+   "message": "외부숙소 2인실 1명 단독 요금 알려주세요",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 28,
+   "time": "2027-07-26T22:36:00",
+   "channel": "kakao",
+   "sender": "010-0000-1027",
+   "message": "8월 4일 저녁에도 셔틀 있나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 29,
+   "time": "2027-07-20T15:44:00",
+   "channel": "kakao",
+   "sender": "010-0000-1028",
+   "message": "작년보다 신청 방법이 너무 복잡해서 불편해요",
+   "answered": false,
+   "skipped": false
+  },
+  {
+   "id": 30,
+   "time": "2027-07-21T20:37:00",
+   "channel": "kakao",
+   "sender": "010-0000-1029",
+   "message": "해외 선교사인데 숙소비 면제되나요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 31,
+   "time": "2027-07-22T10:53:00",
+   "channel": "sms",
+   "sender": "010-0000-1030",
+   "message": "등록 마감이 언제예요?",
+   "answered": true,
+   "skipped": false
+  },
+  {
+   "id": 32,
+   "time": "2027-07-23T14:30:00",
+   "channel": "sms",
+   "sender": "010-0000-1031",
+   "message": "수요일 밤에 하루 더 자도 되나요?",
+   "answered": true,
+   "skipped": false
+  }
+ ]
+}

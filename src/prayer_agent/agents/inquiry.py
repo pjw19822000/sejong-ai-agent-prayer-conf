@@ -1,0 +1,202 @@
+"""문의 응대 에이전트: RAG(지식 검색) + 도구 호출로 답변을 만들고 v0 템플릿을 입힙니다.
+
+12장 Agent12 의 '지식 질문은 RAG, 행동 요청은 도구' 구조를 하나의 도구 호출 에이전트로 합쳤습니다.
+- 온라인: `create_agent(llm, tools, system_prompt=...)` 가 필요한 도구(검색·셔틀·요금·연락처)를 스스로 고름
+- 오프라인: 키워드로 도구를 고르고, 지식 검색 결과에서 질문과 가장 겹치는 줄을 '발췌'해 답함
+  (오프라인 답변은 문장을 새로 만들지 않고 지식베이스 원문 줄을 그대로 보여 줍니다 → 환각 없음)
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date, datetime
+from typing import List, Optional, Tuple
+
+from langchain_core.messages import AIMessage, HumanMessage
+
+from ..config import Settings
+from ..knowledge import get_line_index
+from ..llm import get_llm
+from ..memory import OPENING_WINDOW, ConversationStore
+from ..schemas import AgentRequest, AgentResponse, InquiryAnswer
+from ..tools import (ALL_TOOLS, calc_lodging_fee, days_until_event, get_contact,
+                     get_shuttle_schedule)
+from .base import BaseAgent
+
+logger = logging.getLogger("prayer_agent.inquiry")
+
+UNKNOWN_MARK = "[모름]"
+APOLOGY = "불편을 드려 죄송합니다. 말씀하신 내용은 담당자에게 바로 전달했고, 확인 후 직접 연락드리겠습니다."
+
+# 문의 응대 시스템 프롬프트. v0 운영에서 문제가 됐던 '인사 중복·문의처 반복·추측 답변'을 규칙으로 막습니다.
+SYSTEM_PROMPT = f"""당신은 '2027 기도 컨퍼런스' 문의 응대 에이전트입니다.
+문자/카카오톡 답장으로 그대로 나가므로 아래 규칙을 반드시 지키세요.
+
+[답변 규칙]
+1. 사실(날짜·시간·금액·장소·연락처)은 반드시 도구(search_knowledge, get_shuttle_schedule,
+   calc_lodging_fee, get_contact, get_event_overview, days_until_event)로 확인한 내용만 씁니다.
+2. 도구 결과에 없는 내용은 추측하지 말고 답변 전체를 정확히 '{UNKNOWN_MARK}' 한 단어로만 출력합니다.
+3. 인사말·자기소개·맺음말·'더 궁금하신 점' 같은 문장은 쓰지 않습니다 (시스템이 템플릿으로 붙입니다).
+4. 3문장 이내, 존댓말, 이모지 없이 간결하게. 필요하면 '- ' 목록 2~4줄.
+   문의자가 불편·불만을 말하면 첫 문장에서 먼저 공감하고 사과한 뒤 확인된 사실만 안내합니다.
+5. 문자로 읽기 쉽도록 마크다운 굵게(**) 표시는 쓰지 않습니다.
+"""
+
+# v0 시스템이 그랬듯, 모델이 규칙을 어기고 덧붙인 인사·맺음 문장을 코드에서 한 번 더 지웁니다.
+STRIP_PATTERNS = [r"^안녕하세요[^\n]*\n?", r"더 궁금하신[^\n]*", r"감사합니다\.?\s*$", r"\*\*"]
+
+
+class InquiryAgent(BaseAgent):
+    """문의 응대 에이전트."""
+
+    def __init__(self, store: Optional[ConversationStore] = None):
+        # 키워드를 비워 둔 이유: 운영자 명령에 '문의'·'숙소' 같은 말이 흔해서 오라우팅이 잦았습니다.
+        # 문의 응대는 오케스트레이터의 '기본(fallback) 에이전트'로만 선택됩니다.
+        """Args:
+            store: 발신자별 대화 기록. 오케스트레이터와 같은 객체를 공유해야 '첫 인사 생략' 판단이 맞습니다.
+        """
+        super().__init__("inquiry", "행사 문의 응대 (RAG + 일정·숙소·연락처 도구)", [])
+        self.settings = Settings()
+        self.store = store or ConversationStore()
+        self._agent = None  # LLM 에이전트는 처음 쓸 때 만듭니다 (오프라인이면 끝까지 None)
+
+    # ---------- 공통: 템플릿 ----------
+    def wrap(self, body: str, answered: bool, first_reply: bool, closing: bool = False) -> str:
+        """v0 시스템과 같은 규칙으로 첫 인사·맺음말을 붙입니다."""
+        s = self.settings
+        head = f"{s.opening_line}\n\n" if first_reply else ""
+        if closing:
+            return f"{head}연락 주셔서 감사합니다.\n{s.farewell_line}"
+        if not answered:
+            return f"{head}{s.fallback_text}"
+        return f"{head}{body.strip()}\n\n{s.closing_line}"
+
+    @staticmethod
+    def clean(text: str) -> str:
+        """모델이 규칙을 어기고 붙인 인사·맺음말·굵게 표시를 지웁니다 (v0 의 안전장치와 같은 역할)."""
+        for p in STRIP_PATTERNS:
+            text = re.sub(p, "", text.strip(), flags=re.M)
+        return text.strip()
+
+    # ---------- 오프라인 경로 ----------
+    def _offline_tools(self, message: str, today: date) -> Tuple[List[str], List[str]]:
+        """키워드로 도구를 골라 실행합니다. (결과 텍스트 목록, 사용한 도구 이름 목록)"""
+        outputs, used = [], []
+        # 질문 하나에 여러 도구가 맞을 수 있어(예: '기숙사 요금이랑 담당자 번호') if 를 나란히 둡니다.
+        if re.search(r"셔틀|버스", message):
+            day = message
+            # '지금/오늘'처럼 날짜가 없는 질문이 행사 기간에 오면 오늘 날짜의 셔틀만 보여 줍니다.
+            if re.search(r"지금|오늘|이따", message) and date(2027, 8, 2) <= today <= date(2027, 8, 4):
+                day = f"8/{today.day}"
+            outputs.append(get_shuttle_schedule.invoke({"day": day})); used.append("get_shuttle_schedule")
+        if re.search(r"요금|얼마|비용|가격", message) and re.search(r"숙소|기숙사|인실|방|목원대", message):
+            m = re.search(r"([24])\s*인실\s*([1-4])\s*명", message)
+            room = f"{m.group(1)}인실 {m.group(2)}명" if m else message
+            outputs.append(calc_lodging_fee.invoke({"room_type": room})); used.append("calc_lodging_fee")
+        if re.search(r"연락처|전화|번호|담당자|누구한테", message):
+            topic = ("외부숙소" if re.search(r"외부|기숙사|목원대", message) else
+                     "내부숙소" if re.search(r"내부|교회 숙소", message) else
+                     "등록" if re.search(r"등록|신청|수정", message) else "일반")
+            outputs.append(get_contact.invoke({"topic": topic})); used.append("get_contact")
+        if re.search(r"며칠|디데이|D-|얼마나 남", message):
+            outputs.append(days_until_event.invoke({"today": today.isoformat()})); used.append("days_until_event")
+        return outputs, used
+
+    @staticmethod
+    def is_confident(score: float, coverage: float) -> bool:
+        """오프라인 검색 결과를 믿고 답해도 되는지 판단합니다.
+
+        점수가 아주 높거나(동의어로 찾은 경우), 점수가 적당하고 질문 핵심어가 충분히 겹칠 때만 답합니다.
+        애매하면 답하지 않고 사무실 안내로 넘기는 쪽을 택했습니다 (틀린 안내가 더 큰 피해).
+        """
+        return score >= 8 or (score >= 4 and coverage >= 0.3) or (score >= 3 and coverage >= 0.5)
+
+    def _offline_extract(self, message: str) -> Tuple[bool, str, List[str]]:
+        """줄 단위 BM25 로 지식베이스 원문 줄을 1~2개 발췌합니다."""
+        hits = get_line_index().search(message, k=3)
+        if not hits or not self.is_confident(hits[0][0], hits[0][1]):
+            top = hits[0] if hits else (0, 0, "", "")
+            logger.info("오프라인: 근거 부족(score=%.1f, cov=%.2f) → 사무실 안내", top[0], top[1])
+            return False, "", [f"{h[2]} | {h[3][:40]}" for h in hits]
+        top = hits[0][0]
+        picked = [h for h in hits[:2] if h[0] >= 0.7 * top]
+        body = "\n".join(f"- {h[3]}" for h in picked)
+        return True, body, [f"{h[2]} | {h[3][:40]}" for h in picked]
+
+    def answer_offline(self, message: str, today: date) -> Tuple[bool, str, List[str], List[str]]:
+        """오프라인 경로: 도구 키워드가 맞으면 도구 결과, 아니면 지식베이스 발췌."""
+        tool_out, used = self._offline_tools(message, today)
+        if tool_out:
+            return True, "\n".join(tool_out), [], used
+        ok, body, sources = self._offline_extract(message)
+        return ok, body, sources, ["search_knowledge"]
+
+    # ---------- 온라인 경로 ----------
+    def _get_agent(self, llm):
+        """도구 호출 에이전트를 처음 한 번만 만듭니다 (그래프 컴파일 비용 절약)."""
+        if self._agent is None:
+            from langchain.agents import create_agent
+
+            self._agent = create_agent(llm, ALL_TOOLS, system_prompt=SYSTEM_PROMPT)
+        return self._agent
+
+    def answer_online(self, llm, message: str, history: List[dict], today: date):
+        """LLM 도구 호출 에이전트로 답합니다.
+
+        Returns:
+            (answered, 본문, 근거 목록, 사용한 도구 이름 목록)
+        """
+        agent = self._get_agent(llm)
+        # 최근 대화를 Human/AI 메시지로 바꿔 넣어 "그럼 2인실은요?" 같은 이어지는 질문을 이해하게 합니다.
+        msgs = []
+        for m in history[-6:]:  # 최근 대화 6개만 넘겨 토큰을 아낍니다.
+            msgs.append(HumanMessage(m["text"]) if m["role"] == "user" else AIMessage(m["text"]))
+        msgs.append(HumanMessage(f"(오늘 날짜: {today.isoformat()})\n{message}"))
+        result = agent.invoke({"messages": msgs})
+        # 어떤 도구를 불렀는지 기록 → UI trace 와 리포트에 보여 줄 근거
+        used = [tc["name"] for m in result["messages"] for tc in (getattr(m, "tool_calls", None) or [])]
+        text = self.clean(result["messages"][-1].content if isinstance(result["messages"][-1].content, str)
+                          else str(result["messages"][-1].content))
+        answered = bool(text) and UNKNOWN_MARK not in text
+        return answered, text, [], used
+
+    # ---------- 진입점 ----------
+    def respond(self, message: str, sender_key: str = "demo", now: Optional[datetime] = None,
+                closing: bool = False, upset: bool = False) -> InquiryAnswer:
+        """문의 한 건에 대한 최종 답장을 만듭니다.
+
+        Args:
+            closing: 대화를 끝내는 인사라 마무리 문구로 답할지
+            upset: 분류 에이전트가 '부정(불만)'으로 판단했는지. 오프라인에서는 발췌 답변 대신
+                   사과 + 담당자 연락 안내로 답합니다 (엉뚱한 발췌가 불만을 키운 사례가 있었음).
+        """
+        now = now or datetime.now()
+        # 60분 안에 이미 답장했으면 첫 인사를 생략합니다 (같은 인사가 반복되면 스팸처럼 보임).
+        first_reply = not self.store.replied_within(sender_key, OPENING_WINDOW, now)
+        history = self.store.recent(sender_key, now)
+        if closing:
+            answered, body, sources, used = True, "", [], []
+        elif upset and get_llm() is None:
+            answered, body, sources, used = True, APOLOGY, [], ["escalate_to_staff"]
+        else:
+            llm = get_llm()
+            try:
+                if llm is None:
+                    answered, body, sources, used = self.answer_offline(message, now.date())
+                else:
+                    answered, body, sources, used = self.answer_online(llm, message, history, now.date())
+            except Exception as exc:  # LLM 오류·시간 초과 → v0 와 같이 사무실 안내로 대체
+                logger.error("응답 생성 실패 → 사무실 안내로 대체: %s", exc)
+                answered, body, sources, used = False, "", [], []
+        reply = self.wrap(body, answered, first_reply, closing)
+        self.store.add(sender_key, "user", message, now)
+        self.store.add(sender_key, "assistant", reply, now)
+        return InquiryAnswer(answered=answered, body=body, reply=reply, sources=sources, tools_used=used)
+
+    def execute(self, request: AgentRequest) -> AgentResponse:
+        """운영자 명령 경로의 진입점 (예: '외부숙소 2인실 요금 알려줘')."""
+        p = request.parameters
+        ans = self.respond(p.get("message") or p.get("query", ""), p.get("sender_key", "operator"))
+        return AgentResponse(status="success", agent_name=self.name, data=ans.model_dump(),
+                             message=ans.reply if ans.answered else "근거가 없어 사무실 안내로 답했습니다.")
