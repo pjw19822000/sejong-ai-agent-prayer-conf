@@ -58,6 +58,8 @@ SUPERVISOR_TEMPLATE = """당신은 '2027 기도 컨퍼런스' 운영 에이전�
 def build_registry(store: Optional[ConversationStore] = None) -> AgentRegistry:
     """전문 에이전트 5개를 등록한 레지스트리를 만듭니다."""
     registry = AgentRegistry()
+    # 등록 순서는 화면 표시 순서일 뿐이고, 라우팅은 키워드 점수/Supervisor 계획으로 정해집니다.
+    # 문의 응대 에이전트에만 대화 메모리(store)를 넘깁니다 — 다른 에이전트는 대화 맥락이 필요 없습니다.
     registry.register(InquiryAgent(store))
     registry.register(ClassifierAgent())
     registry.register(ReportAgent())
@@ -72,6 +74,7 @@ class Orchestrator:
     def __init__(self):
         """로깅을 켜고, 대화 메모리를 공유하는 레지스트리와 Supervisor 파서를 준비합니다."""
         setup_logging()
+        # 대화 메모리는 오케스트레이터가 하나만 만들어 응대 에이전트와 공유합니다 (발신자별 24시간 기록).
         self.store = ConversationStore()
         self.registry = build_registry(self.store)
         self.parser = PydanticOutputParser(pydantic_object=TaskPlan)
@@ -83,6 +86,7 @@ class Orchestrator:
                         blocked: bool = False, paused: bool = False) -> Dict:
         """문의 한 건을 처리하고 단계별 기록(trace)을 돌려줍니다. UI 는 이 trace 를 그대로 보여 줍니다."""
         now = now or datetime.now()
+        # 발신자 번호는 바로 해시로 바꿔 쓰고, 원래 번호는 어디에도 저장하지 않습니다.
         key = sender_key(channel, sender)
         trace: List[Dict] = []
         start = time.perf_counter()
@@ -97,6 +101,7 @@ class Orchestrator:
         # 2단계: 분류
         cls = self.registry.get("classifier").classify(message)
         trace.append({"step": "2. 분류", "result": cls.model_dump()})
+        # 최근 24시간 안에 우리가 답한 적이 있는지 → 마무리 인사에 답할지 판단하는 기준
         recent = self.store.replied_within(key, timedelta(hours=24), now)
         if not cls.is_relevant and not (cls.is_closing and recent):
             trace.append({"step": "3. 응대", "result": "행사와 무관한 메시지라 답장하지 않음"})
@@ -114,6 +119,7 @@ class Orchestrator:
 
         # 4단계: 담당자 알림 (긴급·불만·미답변) - 사람에게 넘길 일을 놓치지 않도록
         if cls.needs_human or not answer.answered:
+            # 알림 사유 우선순위: 긴급 > 불만 > 미답변 > 기타 담당자 확인
             why = "긴급" if cls.urgency == "높음" else ("불만" if cls.sentiment == "부정" else
                                                      ("미답변" if not answer.answered else "담당자 확인"))
             queue_message("담당자(운영팀)", "admin", f"[{why}] {key} ({channel}) : {message}", kind="staff_alert",

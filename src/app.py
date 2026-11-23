@@ -14,6 +14,9 @@ import sys
 from datetime import date, datetime, time
 from pathlib import Path
 
+# Streamlit 은 버튼을 누를 때마다 이 파일 전체를 위에서부터 다시 실행합니다.
+# 그래서 무거운 객체(오케스트레이터·지식베이스)는 @st.cache_resource 로 한 번만 만들고,
+# 화면마다 유지할 값(운영자 채팅 기록)은 st.session_state 에 둡니다.
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # src/ 를 import 경로에 추가
@@ -34,6 +37,7 @@ def get_system() -> Orchestrator:
     return Orchestrator()
 
 
+# 앱 전체가 공유하는 오케스트레이터 (대화 메모리·발송함·리마인더 중복 방지 키를 함께 가짐)
 system = get_system()
 
 
@@ -41,9 +45,11 @@ def describe(result) -> str:
     """trace 결과(dict 또는 문자열)를 한 줄 설명으로 바꿉니다. (JSON 을 그대로 보여 주면 화면이 너무 길어짐)"""
     if not isinstance(result, dict):
         return str(result)
+    # 분류 단계 결과: 분야·긴급도·감정·담당자 확인 여부 + 판단 이유(기울임체)
     if "category" in result:
         return (f"분야 `{result['category']}` · 긴급도 `{result['urgency']}` · 감정 `{result['sentiment']}` · "
                 f"담당자 확인 `{'필요' if result['needs_human'] else '불필요'}`  \n_{result['reason']}_")
+    # 응대 단계 결과: 근거 답변 여부 + 실제로 호출된 도구 이름 + 근거 문장 최대 2개
     if "answered" in result:
         tools = ", ".join(result["tools"]) or "-"
         src = "<br>".join(result["sources"][:2])
@@ -54,6 +60,8 @@ def describe(result) -> str:
 
 def phone_bubble(text: str) -> str:
     """답장을 휴대폰 말풍선처럼 보여 줍니다 (줄바꿈 유지, HTML 이스케이프)."""
+    # 답장 안의 '<', '&' 같은 글자가 HTML 로 해석되지 않도록 먼저 이스케이프합니다.
+    # white-space:pre-wrap 으로 줄바꿈을 그대로 보여 줘 실제 문자 화면과 비슷하게 만듭니다.
     safe = html.escape(text)
     return ("<div style='background:#fee500;border-radius:14px;padding:12px 14px;white-space:pre-wrap;"
             f"font-size:15px;line-height:1.55;max-width:460px;color:#222'>{safe}</div>")
@@ -72,10 +80,12 @@ with st.sidebar:
     st.divider()
     st.subheader("🕒 기준 시각 (시뮬레이션)")
     # ?date=2027-08-03 처럼 주소로 기준 날짜를 줄 수 있습니다 (시연 영상 촬영·자동 스크린샷용).
+    # 주소에 날짜가 없으면 기본값 2027-07-26(행사 D-7)을 씁니다.
     default_day = date.fromisoformat(st.query_params.get("date", "2027-07-26"))
     sim_date = st.date_input("날짜", value=default_day)
     sim_time = st.time_input("시각", value=time(10, 0))
     now = datetime.combine(sim_date, sim_time)
+    # 행사 시작일까지 남은 날. 양수면 D-n, 0이면 첫날, 음수면 행사 n일째로 표시합니다.
     left = (date(2027, 8, 2) - sim_date).days
     st.caption(f"행사까지 D-{left}" if left > 0 else ("오늘 행사 시작(D-day)" if left == 0 else f"행사 {1 - left}일째"))
     # 초기화: 발송함 파일 삭제 + 대화 메모리 + 리마인더 중복 방지 키를 모두 비웁니다.
@@ -102,13 +112,16 @@ with tab1:
         # 예시 문의를 고르면 입력칸이 채워지고, 직접 입력도 할 수 있습니다.
         pick = st.selectbox("예시 문의 고르기", ["(직접 입력)"] + [s["message"] for s in samples])
         message = st.text_area("문의 내용", value="" if pick == "(직접 입력)" else pick, height=90)
+        # 채널은 v0 와 같은 두 가지(sms/kakao). 대화 기억은 채널+발신자 단위로 따로 관리됩니다.
         channel = st.radio("채널", ["sms", "kakao"], horizontal=True)
+        # 실제 번호 대신 010-0000-xxxx 형식의 가짜 번호만 씁니다 (저장 시에도 해시 + 끝 4자리만 남음).
         sender = st.text_input("발신자(가짜 번호)", value="010-0000-1234")
         go = st.button("📨 수신 시뮬레이션", type="primary")
     with c2:
         # 버튼을 누르면 오케스트레이터의 '문의 자동응대' 파이프라인을 실행합니다.
         if go and message.strip():
             with st.status("에이전트 처리 중…", expanded=True) as status:
+                # 필터 → 분류 → 응대 → 담당자 알림 → 발송함, 다섯 단계를 실행하고 단계별 기록(trace)을 받습니다.
                 result = system.handle_incoming(channel, sender, message, now=now)
                 for t in result["trace"]:
                     st.markdown(f"**{t['step']}** — {describe(t['result'])}")
@@ -136,6 +149,7 @@ with tab2:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             with st.status("> 작업 처리 중...", expanded=True) as status:
+                # Supervisor 실행: 계획(plan) → 에이전트 순차 실행 → 요약. 기준 시각을 넘겨 리마인더가 같은 날짜로 평가되게 합니다.
                 result = system.run(prompt, {"now": now.isoformat()})
                 st.write(f"판단 근거: {result['plan'].reasoning}")
                 st.write(f"실행 모드: {result['plan'].execution_mode}")
@@ -157,6 +171,7 @@ with tab3:
     # 지표(metric) 4개 → 분야별 막대그래프 → 요약 → FAQ 제안/할 일 → PDF 다운로드 순서로 보여 줍니다.
     if st.button("📊 리포트 생성"):
         with st.spinner("리포트 작성 중…"):
+            # 숫자는 코드가 계산하고(compute_stats), 요약·FAQ 제안·할 일만 LLM 이 씁니다.
             out = system.registry.get("report").make_report()
         rep, stats = out["report"], out["stats"]
         m1, m2, m3, m4 = st.columns(4)
@@ -164,6 +179,7 @@ with tab3:
         m2.metric("필터 제외", stats["filtered_out"])
         m3.metric("자동 답변율(예시 로그)", f"{stats['answer_rate']}%")
         m4.metric("담당자 확인", stats["needs_human"])
+        # 분야별 문의 수 막대그래프 (가로 막대가 한글 분야 이름을 읽기 쉬움)
         st.bar_chart({c: n for c, n in stats["by_category"]}, horizontal=True)
         st.markdown(f"**{rep['title']}**\n\n{rep['summary']}")
         cc1, cc2 = st.columns(2)
@@ -181,6 +197,7 @@ with tab4:
         for r in RULES:
             st.write(f"• `{r.rule_id}` {r.title} — {r.facts}")
     agent = system.registry.get("reminder")
+    # 예시 참석자 6명(가상)을 표로 보여 줘, 어떤 조건이 걸릴지 시청자가 미리 볼 수 있게 합니다.
     st.dataframe([a.model_dump() for a in agent.load_attendees()], use_container_width=True)
     # plan() 으로 조건을 평가한 뒤 send() 로 발송함에 넣습니다 (두 단계로 나눠 테스트하기 쉽게).
     if st.button("⏰ 조건 평가 → 발송함에 넣기"):
@@ -211,6 +228,7 @@ with tab6:
     tts = st.checkbox("안내 음성(mp3)도 만들기 (gTTS, 인터넷 필요)")
     if st.button("📣 문구 생성"):
         promo = system.registry.get("promo")  # 레지스트리에서 꺼내 직접 호출 (Supervisor 없이)
+        # LLM 모드면 채널 길이 제한 안에서 문구를 새로 쓰고, 오프라인이면 템플릿 문구를 씁니다.
         text = promo.write(ch)
         st.text_area("결과", text, height=120)
         if tts:

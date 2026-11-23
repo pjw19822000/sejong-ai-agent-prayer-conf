@@ -13,7 +13,7 @@ from typing import Optional
 from langchain_core.prompts import PromptTemplate
 
 from ..config import OUTPUT_DIR
-from ..llm import get_llm
+from ..llm import get_llm, message_text
 from ..schemas import AgentRequest, AgentResponse
 from ..tools import event_info
 from .base import BaseAgent
@@ -44,17 +44,22 @@ class PromoAgent(BaseAgent):
         """
         o = event_info()["overview"]
         # 사실 목록을 프롬프트에 직접 넣어 '없는 혜택'을 지어내지 않게 합니다.
+        # 행사 정보를 한 줄 '사실 블록'으로 만들어 프롬프트에 넣습니다. 모델은 이 안의 정보만 쓰도록 지시받습니다.
         facts = f"{o['name']} / 주제 {o['theme']} / {o['dates']} / {o['venue']} / {o['fee']} / 단체 신청 마감 7/19"
+        # 채널별 글자 수 제한 (모르는 채널은 카카오톡 기준 300자)
         limit = CHANNEL_LIMITS.get(channel, 300)
+        # ※ Claude(claude-sonnet-5-5)는 온도를 바꿀 수 없어 이 값이 무시되고, 모델 기본값으로 생성됩니다.
         llm = get_llm(temperature=0.7)  # 홍보 문구는 다양성이 필요해 온도를 높입니다.
         if llm is not None:
             try:
                 out = (PromptTemplate.from_template(PROMO_TEMPLATE) | llm).invoke(
                     dict(channel=channel, facts=facts, audience=audience, limit=limit))
-                return out.content.strip()[: limit + 40]
+                # 모델이 제한을 조금 넘길 수 있어 +40자까지는 허용하고 그 이상은 자릅니다.
+                return message_text(out)[: limit + 40]
             except Exception as exc:
                 logger.warning("홍보 문구 LLM 실패 → 템플릿: %s", exc)
         # 오프라인 템플릿: 행사명·주제·일시·장소·등록비·마감만 한 줄로 묶습니다.
+        # 오프라인 템플릿: 행사 이름·주제·일정·장소·등록비·마감을 한 문장으로
         text = (f"[{o['name']}] \"{o['theme']}\" {o['dates']}, {o['venue'].split(',')[0]}. "
                 f"{o['fee']}! 단체 신청은 7/19까지입니다.")
         return text[:limit]
@@ -76,6 +81,7 @@ class PromoAgent(BaseAgent):
     def execute(self, request: AgentRequest) -> AgentResponse:
         """요청 문장에서 채널과 음성 여부를 읽어 문구(와 mp3)를 만듭니다."""
         q = request.parameters.get("query", "")
+        # 운영자 명령 문장에서 채널을 추정합니다 (말이 없으면 카카오톡).
         channel = "문자" if "문자" in q else ("SNS" if "SNS" in q or "인스타" in q else "카카오톡")
         text = self.write(channel)
         audio = self.to_speech(text) if ("음성" in q or "TTS" in q) else None

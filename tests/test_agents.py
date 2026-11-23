@@ -96,3 +96,11 @@ def test_reminder_conditions():
 def test_report_stats():
     s = compute_stats(load_logs())
     assert s["total_received"] == 32 and s["filtered_out"] == 3
+
+
+def test_clean_keeps_masked_phone():
+    """Claude 실측 중 발견: '**' 제거 규칙이 마스킹 번호 010-****-1428 의 별표까지 지우던 버그 회귀 테스트."""
+    from prayer_agent.agents.inquiry import InquiryAgent
+
+    out = InquiryAgent.clean("**외부숙소** 담당 010-****-1428 로 연락하세요")
+    assert out == "외부숙소 담당 010-****-1428 로 연락하세요"

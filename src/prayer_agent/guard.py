@@ -10,8 +10,11 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+# '[광고]', '(광고)', '[Web발신][광고]' 처럼 문자 맨 앞에 광고 표시가 붙은 경우
 AD_PATTERN = re.compile(r"^\s*(\[Web발신\]\s*)?\(?\[?광고\]?\)?")
+# '인증번호' 같은 단어 뒤 10자 안에 4~8자리 숫자가 나오면 인증 문자로 봅니다.
 OTP_PATTERN = re.compile(r"(인증\s*번호|인증코드|verification code|OTP)[^\d]{0,10}\d{4,8}", re.I)
+# 우리 자동응답 문구가 그대로 되돌아온 경우(상대도 자동응답기) 답하면 무한 루프가 되므로 거릅니다.
 OWN_REPLY_MARKERS = ("기도 컨퍼런스를 신청해주시어 감사합니다^^", "더 궁금하신 내용 있으신가요? ^^", "[미답변요약]")
 
 
@@ -34,6 +37,7 @@ def check_message(message: str, blocked: bool = False, paused: bool = False) -> 
     text = (message or "").strip()
     if not text:
         return GuardResult(False, "빈 메시지")
+    # 차단·일시정지는 문구 검사보다 먼저 확인합니다 (운영자의 수동 결정이 우선).
     if blocked:
         return GuardResult(False, "차단된 발신자")
     if paused:

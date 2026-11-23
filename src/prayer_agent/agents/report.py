@@ -61,9 +61,11 @@ def compute_stats(logs: List[dict]) -> dict:
         "filtered_out": len(logs) - len(considered),
         "inquiries": len(rows),
         "answered": answered,
+        # 답변율 = 자동 답변 수 / 실제 문의 수 × 100 (필터에서 걸러진 광고 등은 분모에서 제외)
         "answer_rate": round(answered / max(len(rows), 1) * 100, 1),
         "by_category": Counter(r["category"] for r in rows).most_common(),
         "by_channel": Counter(r["channel"] for r in rows).most_common(),
+        # 아래 세 목록은 LLM 이 'FAQ 제안'과 '오늘 할 일'을 쓸 때 근거로 삼는 원문입니다.
         "urgent": [r["message"] for r in rows if r["urgency"] == "높음"],
         "negative": [r["message"] for r in rows if r["sentiment"] == "부정"],
         "unanswered": [r["message"] for r in rows if not r["answered"]],
@@ -78,6 +80,7 @@ def report_by_rules(stats: dict) -> OpsReport:
     - FAQ 제안: 미답변 문의를 그대로 '추가 검토' 항목으로
     - 할 일: 긴급·불만 문의를 우선순위 표시와 함께
     """
+    # 가장 많이 물은 분야 상위 3개를 '숙소(6건), 등록(5건)…' 형태의 문장 조각으로 만듭니다.
     top = ", ".join(f"{c}({n}건)" for c, n in stats["by_category"][:3])
     return OpsReport(
         title=f"기도 컨퍼런스 문의 운영 리포트 ({stats['period']})",
@@ -145,6 +148,7 @@ def build_pdf(report: OpsReport, stats: dict, path: Path) -> Path:
         d = Drawing(170 * mm, 60 * mm)
         chart = HorizontalBarChart()
         chart.x, chart.y, chart.width, chart.height = 30 * mm, 5 * mm, 130 * mm, 50 * mm
+        # ReportLab 가로 막대는 아래에서 위로 그려서, 많은 분야가 맨 위에 오도록 순서를 뒤집습니다.
         chart.data = [[n for _, n in reversed(cats)]]
         chart.categoryAxis.categoryNames = [c for c, _ in reversed(cats)]
         chart.categoryAxis.labels.fontName = font
@@ -199,6 +203,7 @@ class ReportAgent(BaseAgent):
             try:
                 prompt = PromptTemplate.from_template(
                     REPORT_TEMPLATE, partial_variables={"format_instructions": self.parser.get_format_instructions()})
+                # LCEL 체인: 프롬프트 → Claude(또는 다른 LLM) → Pydantic 파서. 형식이 틀리면 예외 → 아래에서 규칙 리포트로 대체
                 report = (prompt | llm | self.parser).invoke({"stats": json.dumps(stats, ensure_ascii=False)})
             except Exception as exc:
                 logger.warning("LLM 리포트 실패 → 규칙 리포트: %s", exc)

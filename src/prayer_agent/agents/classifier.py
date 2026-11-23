@@ -49,6 +49,7 @@ def classify_by_rules(message: str) -> InquiryClassification:
     # '가방을'에 '방을'이 들어 있어 숙소로 잘못 분류되던 버그(트러블슈팅 #5) → 분류용 텍스트에서 '가방'을 지웁니다.
     cat_text = text.replace("가방", "소지품")
     category = "기타"
+    # 사전 순서대로 검사해 처음 맞는 분야를 고릅니다 (환불·입금처럼 급한 분야를 앞에 둠).
     for cat, words in CATEGORY_KEYWORDS.items():
         if any(w in cat_text for w in words):
             category = cat

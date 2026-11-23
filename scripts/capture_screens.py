@@ -9,16 +9,22 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8601"
+# 인자: [ops]  → 운영자 화면(06~10)만 다시 찍습니다 (Claude 호출을 아끼려고).
+ONLY_OPS = "ops" in sys.argv[1:]
+URL = next((a for a in sys.argv[1:] if a.startswith("http")), "http://localhost:8601")
 OUT = Path(__file__).resolve().parents[1] / "docs" / "images"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
-def wait_idle(page, sec=2.5):
-    """Streamlit 은 재실행이 끝날 때까지 'Running' 표시가 있어 잠깐 기다립니다."""
+def wait_idle(page, sec=2.5, timeout=180000):
+    """Streamlit 은 재실행이 끝날 때까지 'Running' 표시가 있어 그동안 기다립니다.
+
+    Claude 모드의 Supervisor 는 리포트+리마인더까지 40초 넘게 걸려, 처음의 20초 제한으로는
+    '작업 처리 중' 화면이 찍혔습니다 → 기본 제한을 180초로 늘렸습니다.
+    """
     time.sleep(sec)
     try:
-        page.wait_for_selector('[data-testid="stStatusWidget"]', state="detached", timeout=20000)
+        page.wait_for_selector('[data-testid="stStatusWidget"]', state="detached", timeout=timeout)
     except Exception:
         pass
     time.sleep(0.8)
@@ -32,7 +38,8 @@ with sync_playwright() as p:
     # 초기화
     page.get_by_role("button", name="🔄 시연 초기화 (발송함·대화 기록 비우기)").click()
     wait_idle(page)
-    page.screenshot(path=str(OUT / "01_home.png"))
+    if not ONLY_OPS:
+        page.screenshot(path=str(OUT / "01_home.png"))
 
     def ask(msg, fname):
         box = page.get_by_label("문의 내용")
@@ -41,14 +48,15 @@ with sync_playwright() as p:
         wait_idle(page, 3)
         page.screenshot(path=str(OUT / fname), full_page=True)
 
-    ask("외부숙소 4인실 4명이면 얼마예요?", "02_inquiry_fee.png")
-    # 행사 당일(8/3)로 기준 날짜를 바꿔 긴급 문의를 시연합니다.
-    page.goto(URL + "/?date=2027-08-03")
-    wait_idle(page, 4)
-    ask("지금 목원대 정문인데 셔틀이 안 보여요 급해요", "03_inquiry_urgent.png")
-    ask("감사합니다~", "03b_inquiry_closing.png")  # 같은 발신자의 마무리 인사 → 마무리 문구
-    ask("반려견 데려가도 되나요?", "04_inquiry_unknown.png")
-    ask("[광고] 여름 특가 숙박 50% 할인", "05_inquiry_ad.png")
+    if not ONLY_OPS:
+        ask("외부숙소 4인실 4명이면 얼마예요?", "02_inquiry_fee.png")
+        # 행사 당일(8/3)로 기준 날짜를 바꿔 긴급 문의를 시연합니다.
+        page.goto(URL + "/?date=2027-08-03")
+        wait_idle(page, 4)
+        ask("지금 목원대 정문인데 셔틀이 안 보여요 급해요", "03_inquiry_urgent.png")
+        ask("감사합니다~", "03b_inquiry_closing.png")  # 같은 발신자의 마무리 인사 → 마무리 문구
+        ask("반려견 데려가도 되나요?", "04_inquiry_unknown.png")
+        ask("[광고] 여름 특가 숙박 50% 할인", "05_inquiry_ad.png")
     page.goto(URL + "/?date=2027-07-26")
     wait_idle(page, 4)
 

@@ -25,9 +25,12 @@ from .llm import get_embeddings
 
 logger = logging.getLogger("prayer_agent.knowledge")
 
+# 지식베이스 사본 경로. 원본(v0 저장소)은 읽기만 하고, 이 파일은 scripts/sync_kb.py 로 다시 만들 수 있습니다.
 KB_PATH = DATA_DIR / "knowledge.md"
 
 # 문의에 자주 나오는 구어 표현 → 지식베이스 용어 (키워드 검색 보강용 동의어 사전)
+# 사전 키가 질문에 '포함'되면 값을 질문 뒤에 덧붙입니다 (정확히 같은 단어일 필요 없음).
+# 새 표현은 운영 리포트의 'FAQ 추가 제안'과 미답변 기록을 보고 여기에 추가하면 됩니다.
 SYNONYMS = {
     "기숙사": "외부숙소 목원대",
     "목원대": "외부숙소",
@@ -82,8 +85,11 @@ def split_kb(text: str) -> List[Document]:
       엉뚱한 근거가 함께 검색됩니다 (개발 문서 트러블슈팅 #1).
       그래서 ##/### 제목으로 먼저 나누고, 각 조각 앞에 제목을 붙여 문맥을 유지합니다.
     """
+    # chunk_size=350: 지식베이스의 한 섹션이 보통 300~600자라 1~2조각이 되도록 맞춘 값입니다.
+    # separators 순서: 목록 항목('\n- ') → 줄바꿈 → 공백. 목록 한 줄이 중간에서 잘리지 않게 합니다.
     splitter = RecursiveCharacterTextSplitter(chunk_size=350, chunk_overlap=40, separators=["\n- ", "\n", " "])
     docs: List[Document] = []
+    # h2/h3: 지금 읽고 있는 큰 제목/작은 제목, buffer: 그 제목 아래 본문 줄들
     h2, h3 = "", ""
     buffer: List[str] = []
 
@@ -114,6 +120,7 @@ def split_kb(text: str) -> List[Document]:
 # ---------------- 오프라인 검색 도구 ----------------
 def _bigrams(text: str) -> List[str]:
     """공백·기호를 뺀 문자 2-gram. 한국어는 형태소 분석 없이도 2-gram 이 꽤 잘 맞습니다."""
+    # 소문자로 바꾸고 숫자·영문·한글만 남깁니다. 예: '4인실 요금?' → '4인실요금' → ['4인','인실','실요','요금']
     t = re.sub(r"[^0-9A-Za-z가-힣]", "", text.lower())
     return [t[i : i + 2] for i in range(len(t) - 1)]
 
@@ -134,6 +141,7 @@ class KeywordRetriever:
         self.doc_grams = [Counter(_bigrams(d.page_content)) for d in docs]
         df = Counter(g for grams in self.doc_grams for g in set(grams))
         n = len(docs)
+        # IDF: 여러 조각에 흔히 나오는 글자쌍일수록 값이 작아집니다 (+0.5 는 0 으로 나누는 것을 막는 보정).
         self.idf = {g: math.log((n + 1) / (c + 0.5)) for g, c in df.items()}
 
     def score(self, query: str) -> List[tuple]:
@@ -164,6 +172,7 @@ class KnowledgeBase:
         self.keyword = KeywordRetriever(self.docs, k=k)
         self.vector = None
         self.mode = "keyword"
+        # 임베딩 모델은 OpenAI·Gemini 모드에서만 있습니다. Claude·오프라인 모드는 None → 키워드 검색만 사용.
         emb = get_embeddings()
         if emb is not None:
             try:
@@ -207,12 +216,14 @@ STOP_WORDS = ["있나요", "있어요", "있을까요", "인가요", "하나요"
               "알려줘", "주세요", "가능한가요", "가능", "궁금", "언제까지", "언제", "뭐예요", "무엇", "얼마나", "해야",
               "하는", "가요", "사요", "나요", "예요", "에요", "요?", "?"]
 # 조사는 '단어 끝'에 붙은 것만 지웁니다. ('이'를 무조건 지우면 '와이파이'가 깨지는 버그가 있었습니다)
+# (?=\s|$|\?) 는 '뒤에 공백·문장 끝·물음표가 올 때만'이라는 뜻의 전방 탐색입니다.
 PARTICLES = re.compile(r"(은|는|이|가|을|를|에|도|요)(?=\s|$|\?)")
 
 
 def _query_grams(query: str) -> set:
     """질문에서 끝말·조사를 빼고 핵심 2-gram 집합을 만듭니다."""
     q = query
+    # 긴 끝말부터 지워야 '있나요'를 지우기 전에 '나요'가 먼저 지워져 '있'만 남는 일이 없습니다.
     for w in sorted(STOP_WORDS, key=len, reverse=True):
         q = q.replace(w, " ")
     q = PARTICLES.sub(" ", q)
@@ -242,7 +253,9 @@ class LineIndex:
         self.grams = [Counter(_bigrams(f"{sec} {sec} {ln}")) for sec, ln in self.entries]
         n = len(self.entries)
         df = Counter(g for c in self.grams for g in set(c))
+        # BM25 의 IDF 공식: log(1 + (전체 줄 수 - 등장 줄 수 + 0.5) / (등장 줄 수 + 0.5))
         self.idf = {g: math.log(1 + (n - c + 0.5) / (c + 0.5)) for g, c in df.items()}
+        # 줄 길이 보정에 쓰는 평균 줄 길이(글자쌍 개수)
         self.avg = sum(sum(c.values()) for c in self.grams) / max(n, 1)
         self.k1, self.b = k1, b
 
@@ -250,6 +263,8 @@ class LineIndex:
         """(점수, 커버리지, 섹션, 줄) 목록. 커버리지 = 원래 질문의 핵심 2-gram 중 그 줄에 있는 비율."""
         # core: 원래 질문의 핵심 글자쌍 / expanded: 동의어까지 더한 글자쌍
         core = _query_grams(query)
+        # 점수는 동의어까지 넓혀서 계산하고, 커버리지는 원래 질문 기준으로만 계산합니다.
+        # → 동의어 덕분에 찾긴 찾되, 질문과 실제로 겹치는 내용이 적으면 '모름'으로 처리할 수 있습니다.
         expanded = core | _query_grams(" ".join(v for kk, v in SYNONYMS.items() if kk in query))
         out = []
         for (sec, ln), tf in zip(self.entries, self.grams):
@@ -258,6 +273,7 @@ class LineIndex:
             for g in expanded:
                 if g in tf:
                     f = tf[g]
+                    # BM25 점수 한 항: IDF × (빈도 포화 효과) / (줄 길이 보정)
                     s += self.idf[g] * f * (self.k1 + 1) / (f + self.k1 * (1 - self.b + self.b * length / self.avg))
             # 커버리지: 질문 핵심어가 이 줄에 얼마나 들어 있는지 (낮으면 '모르는 질문'으로 처리)
             cov = len([g for g in core if g in tf]) / max(len(core), 1)

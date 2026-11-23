@@ -21,7 +21,7 @@ from typing import Callable, List, Optional, Set
 from langchain_core.prompts import PromptTemplate
 
 from ..config import DATA_DIR, EVENT_START, REGISTRATION_DEADLINE
-from ..llm import get_llm
+from ..llm import get_llm, message_text
 from ..outbox import queue_message
 from ..schemas import AgentRequest, AgentResponse, Attendee, Reminder
 from ..tools import event_info
@@ -124,6 +124,7 @@ class ReminderAgent(BaseAgent):
 
     def write_message(self, rule: Rule, a: Attendee) -> str:
         """LLM 으로 개인화 문구를 만들고, 실패하거나 오프라인이면 템플릿을 씁니다."""
+        # 프롬프트와 템플릿이 같은 값 묶음을 쓰므로, LLM 실패 시에도 같은 정보가 들어간 문구가 나갑니다.
         values = dict(name=a.name, role=a.role, lodging=a.lodging, room=a.room_type or "-", fee=_fee(a),
                       title=rule.title, facts=rule.facts)
         llm = get_llm()
@@ -131,7 +132,7 @@ class ReminderAgent(BaseAgent):
             try:
                 # 사실(facts)을 프롬프트에 넣고 '이 안의 내용만' 쓰게 해서 개인화하되 틀린 정보를 막습니다.
                 out = (PromptTemplate.from_template(PERSONALIZE_TEMPLATE) | llm).invoke(values)
-                return out.content.strip()
+                return message_text(out)
             except Exception as exc:
                 logger.warning("리마인더 문구 LLM 실패 → 템플릿: %s", exc)
         return rule.template.format(**values)
@@ -149,6 +150,7 @@ class ReminderAgent(BaseAgent):
         # 모든 (참석자 × 규칙) 조합을 평가해 조건을 통과한 것만 남깁니다 (11주차 AND 조건 평가).
         for a in attendees:
             for rule in RULES:
+                # 중복 방지 키: 같은 참석자에게 같은 규칙을 같은 날 두 번 보내지 않습니다.
                 key = f"{a.attendee_id}:{rule.rule_id}:{now.date()}"
                 if key in self.sent_keys or not rule.when(a, days_left, deadline_left):
                     continue
@@ -162,6 +164,7 @@ class ReminderAgent(BaseAgent):
         items = []
         # 발송함에 넣은 뒤 키를 기록해야, 같은 화면에서 버튼을 두 번 눌러도 중복 발송되지 않습니다.
         for r in reminders:
+            # 실제 발송 대신 모의 발송함(outputs/outbox.jsonl)에 기록합니다.
             items.append(queue_message(r.name, r.channel, r.message, kind=f"reminder:{r.rule_id}",
                                        meta={"attendee_id": r.attendee_id, "rule": r.rule_title}))
             self.sent_keys.add(f"{r.attendee_id}:{r.rule_id}:{now.date()}")

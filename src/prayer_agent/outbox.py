@@ -16,6 +16,7 @@ from typing import List
 from .config import OUTPUT_DIR
 
 logger = logging.getLogger("prayer_agent.outbox")
+# JSON Lines 형식: 한 줄에 메시지 하나. 파일 끝에 덧붙이기만 하므로 여러 에이전트가 기록해도 순서가 유지됩니다.
 OUTBOX_PATH = OUTPUT_DIR / "outbox.jsonl"
 
 
@@ -27,6 +28,7 @@ def queue_message(recipient: str, channel: str, text: str, kind: str, meta: dict
         기록된 항목(dict). status 는 항상 'queued(mock)'.
     """
     # 한 줄에 JSON 하나(JSONL) 형식 → 파일 끝에 덧붙이기만 하면 되고, 나중에 DB 로 옮기기도 쉽습니다.
+    # kind: auto_reply(자동 답장) / staff_alert(운영팀 알림) / reminder:<규칙> 중 하나
     item = {
         "time": datetime.now().isoformat(timespec="seconds"),
         "recipient": recipient,
@@ -38,6 +40,7 @@ def queue_message(recipient: str, channel: str, text: str, kind: str, meta: dict
     }
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        # ensure_ascii=False: 한글이 \uXXXX 로 깨지지 않게 그대로 저장
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
         logger.info("[OUTBOX] %s → %s (%s) %d자", kind, recipient, channel, len(text))
@@ -52,6 +55,7 @@ def read_outbox(path: Path = OUTBOX_PATH, limit: int = 50) -> List[dict]:
         return []
     with open(path, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
+    # 최신 기록이 화면 맨 위에 오도록 뒤집고, 너무 길어지지 않게 limit 건만 보여 줍니다.
     return list(reversed(rows))[:limit]
 
 

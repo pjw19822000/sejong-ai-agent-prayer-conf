@@ -38,10 +38,12 @@ class BaseAgent(ABC):
 
     def match_score(self, query: str) -> int:
         """질문에 들어 있는 이 에이전트 키워드 개수 (라우팅 점수)."""
+        # 질문에 들어 있는 키워드 개수 = 점수 (오프라인 라우팅·Supervisor 대체 계획에 사용)
         return sum(1 for k in self.keywords if k in query)
 
     def run(self, request: AgentRequest) -> AgentResponse:
         """execute() 를 안전하게 실행합니다: 예외를 잡아 failed 응답으로 바꾸고 소요 시간을 남깁니다."""
+        # perf_counter: 소요 시간 측정용 고정밀 시계 (로그에 에이전트별 처리 시간을 남김)
         start = time.perf_counter()
         try:
             response = self.execute(request)
@@ -72,6 +74,7 @@ class AgentRegistry:
     def route(self, query: str) -> Optional[BaseAgent]:
         """키워드 점수가 가장 높은 에이전트를 고릅니다. 하나도 안 맞으면 None."""
         scored = [(a.match_score(query), a) for a in self.agents.values()]
+        # 점수가 같으면 먼저 등록된 에이전트가 선택되고, 0점이면 아무도 맞지 않은 것으로 봅니다.
         best_score, best = max(scored, key=lambda x: x[0], default=(0, None))
         return best if best_score > 0 else None
 

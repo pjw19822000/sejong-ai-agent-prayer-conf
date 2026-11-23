@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 
 # ---------- 13장: 에이전트 공통 요청/응답 ----------
+# ---------- 13장 표준 스키마: 모든 에이전트가 같은 형식으로 요청을 받고 결과를 돌려줍니다 ----------
 class AgentRequest(BaseModel):
     """오케스트레이터가 개별 에이전트에게 보내는 표준 요청."""
 
@@ -34,6 +35,8 @@ class AgentResponse(BaseModel):
 
 # ---------- 4주차·10주차: 문의 분류 ----------
 # 문의 분야 목록. '인사·마무리'와 '행사무관'은 답장 여부 판단에 쓰이는 특수 분야입니다.
+# ---------- 문의 분류 ----------
+# 분야 목록은 분류 프롬프트·규칙 분류·리포트 그래프가 함께 씁니다 (한 곳만 고치면 모두 반영).
 CATEGORIES = [
     "등록", "숙소", "일정·셔틀", "교통·주차", "식사", "시설·편의", "환불·입금", "인사·마무리", "기타", "행사무관",
 ]
@@ -52,6 +55,7 @@ class InquiryClassification(BaseModel):
 
 
 # ---------- 12장: 문의 응대 결과 ----------
+# ---------- 문의 응대 결과 ----------
 class InquiryAnswer(BaseModel):
     """문의 응대 에이전트의 최종 결과."""
 
@@ -64,6 +68,8 @@ class InquiryAnswer(BaseModel):
 
 # ---------- 13장: Supervisor 작업 계획 ----------
 # Supervisor 출력: LLM 이 이 형식(JSON)으로 계획을 돌려주도록 format_instructions 로 강제합니다.
+# ---------- Supervisor 계획 (13장 TaskPlan) ----------
+# Field(description=...) 문장은 format_instructions 에 들어가 LLM 이 각 칸의 뜻을 이해하는 데 쓰입니다.
 class Task(BaseModel):
     """Supervisor 계획의 작업 한 개."""
     agent: str = Field(description="할당할 에이전트 이름 (inquiry, classifier, report, reminder, promo)")
@@ -78,6 +84,7 @@ class TaskPlan(BaseModel):
 
 
 # ---------- 4주차: 운영 리포트 ----------
+# ---------- 운영 리포트 ----------
 class OpsReport(BaseModel):
     """문의 통계 리포트 스키마 (4주차 ReportSchema를 운영 리포트로 변형)."""
 
@@ -89,6 +96,8 @@ class OpsReport(BaseModel):
 
 
 # ---------- 11주차: 참석자 프로필과 리마인더 ----------
+# ---------- 리마인더 ----------
+# 참석자 정보는 예시(가상) 데이터입니다. 리마인더 규칙은 숙소·입금·차량·자녀 칸을 조건으로 씁니다.
 class Attendee(BaseModel):
     """참석자 프로필 (11주차 UserProfile을 참석자용으로 변형). 모두 예시 데이터."""
 

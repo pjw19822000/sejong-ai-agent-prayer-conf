@@ -17,7 +17,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from ..config import Settings
 from ..knowledge import get_line_index
-from ..llm import get_llm
+from ..llm import get_llm, message_text
 from ..memory import OPENING_WINDOW, ConversationStore
 from ..schemas import AgentRequest, AgentResponse, InquiryAnswer
 from ..tools import (ALL_TOOLS, calc_lodging_fee, days_until_event, get_contact,
@@ -44,7 +44,8 @@ SYSTEM_PROMPT = f"""당신은 '2027 기도 컨퍼런스' 문의 응대 에이전
 """
 
 # v0 시스템이 그랬듯, 모델이 규칙을 어기고 덧붙인 인사·맺음 문장을 코드에서 한 번 더 지웁니다.
-STRIP_PATTERNS = [r"^안녕하세요[^\n]*\n?", r"더 궁금하신[^\n]*", r"감사합니다\.?\s*$", r"\*\*"]
+# 굵게 표시(**)만 지우고, 지식베이스의 마스킹 번호(010-****-1234)는 건드리지 않습니다(트러블슈팅 #11).
+STRIP_PATTERNS = [r"^안녕하세요[^\n]*\n?", r"더 궁금하신[^\n]*", r"감사합니다\.?\s*$", r"(?<![-*])\*\*(?![-*])"]
 
 
 class InquiryAgent(BaseAgent):
@@ -110,22 +111,26 @@ class InquiryAgent(BaseAgent):
         점수가 아주 높거나(동의어로 찾은 경우), 점수가 적당하고 질문 핵심어가 충분히 겹칠 때만 답합니다.
         애매하면 답하지 않고 사무실 안내로 넘기는 쪽을 택했습니다 (틀린 안내가 더 큰 피해).
         """
+        # 기준값은 예시 질문 16개(답이 있는 것·없는 것 섞음)로 맞췄습니다. 숫자를 바꾸면 tests 로 회귀 확인.
         return score >= 8 or (score >= 4 and coverage >= 0.3) or (score >= 3 and coverage >= 0.5)
 
     def _offline_extract(self, message: str) -> Tuple[bool, str, List[str]]:
         """줄 단위 BM25 로 지식베이스 원문 줄을 1~2개 발췌합니다."""
+        # hits 의 각 원소: (BM25 점수, 커버리지, 섹션 제목, 원문 줄)
         hits = get_line_index().search(message, k=3)
         if not hits or not self.is_confident(hits[0][0], hits[0][1]):
             top = hits[0] if hits else (0, 0, "", "")
             logger.info("오프라인: 근거 부족(score=%.1f, cov=%.2f) → 사무실 안내", top[0], top[1])
             return False, "", [f"{h[2]} | {h[3][:40]}" for h in hits]
         top = hits[0][0]
+        # 1등 점수의 70% 이상인 줄만 함께 보여 줍니다 → 관련 없는 2등 줄이 섞이는 것을 막음
         picked = [h for h in hits[:2] if h[0] >= 0.7 * top]
         body = "\n".join(f"- {h[3]}" for h in picked)
         return True, body, [f"{h[2]} | {h[3][:40]}" for h in picked]
 
     def answer_offline(self, message: str, today: date) -> Tuple[bool, str, List[str], List[str]]:
         """오프라인 경로: 도구 키워드가 맞으면 도구 결과, 아니면 지식베이스 발췌."""
+        # 요금·셔틀·연락처처럼 '정확한 값' 질문은 지식베이스 발췌보다 도구 결과를 우선합니다.
         tool_out, used = self._offline_tools(message, today)
         if tool_out:
             return True, "\n".join(tool_out), [], used
@@ -138,6 +143,7 @@ class InquiryAgent(BaseAgent):
         if self._agent is None:
             from langchain.agents import create_agent
 
+            # LangChain 1.x create_agent: LLM 이 도구 6개 중 필요한 것을 골라 부르고, 결과를 보고 답을 씁니다 (ReAct 루프).
             self._agent = create_agent(llm, ALL_TOOLS, system_prompt=SYSTEM_PROMPT)
         return self._agent
 
@@ -152,12 +158,13 @@ class InquiryAgent(BaseAgent):
         msgs = []
         for m in history[-6:]:  # 최근 대화 6개만 넘겨 토큰을 아낍니다.
             msgs.append(HumanMessage(m["text"]) if m["role"] == "user" else AIMessage(m["text"]))
+        # 오늘 날짜를 함께 넘겨야 '지금 셔틀', '환불 아직 되나요' 같은 질문을 기준일에 맞춰 판단합니다.
         msgs.append(HumanMessage(f"(오늘 날짜: {today.isoformat()})\n{message}"))
         result = agent.invoke({"messages": msgs})
         # 어떤 도구를 불렀는지 기록 → UI trace 와 리포트에 보여 줄 근거
         used = [tc["name"] for m in result["messages"] for tc in (getattr(m, "tool_calls", None) or [])]
-        text = self.clean(result["messages"][-1].content if isinstance(result["messages"][-1].content, str)
-                          else str(result["messages"][-1].content))
+        text = self.clean(message_text(result["messages"][-1]))  # 사고(thinking) 블록 제외
+        # 모델이 '[모름]'을 내면 답하지 못한 것으로 보고, wrap() 이 사무실 안내 문구로 바꿉니다.
         answered = bool(text) and UNKNOWN_MARK not in text
         return answered, text, [], used
 
@@ -174,9 +181,11 @@ class InquiryAgent(BaseAgent):
         now = now or datetime.now()
         # 60분 안에 이미 답장했으면 첫 인사를 생략합니다 (같은 인사가 반복되면 스팸처럼 보임).
         first_reply = not self.store.replied_within(sender_key, OPENING_WINDOW, now)
+        # 같은 발신자의 최근 24시간 대화 (이어지는 질문 이해용)
         history = self.store.recent(sender_key, now)
         if closing:
             answered, body, sources, used = True, "", [], []
+        # 오프라인에서 불만 문의는 발췌 대신 정해진 사과 문구 + 담당자 연결 (LLM 모드는 프롬프트 규칙으로 공감 후 답변)
         elif upset and get_llm() is None:
             answered, body, sources, used = True, APOLOGY, [], ["escalate_to_staff"]
         else:
@@ -189,7 +198,9 @@ class InquiryAgent(BaseAgent):
             except Exception as exc:  # LLM 오류·시간 초과 → v0 와 같이 사무실 안내로 대체
                 logger.error("응답 생성 실패 → 사무실 안내로 대체: %s", exc)
                 answered, body, sources, used = False, "", [], []
+        # 템플릿 적용: (첫 인사) + 본문 또는 사무실 안내 + 맺음말/마무리 인사
         reply = self.wrap(body, answered, first_reply, closing)
+        # 문의와 답장을 모두 기억해 다음 질문의 맥락과 '첫 인사 생략' 판단에 씁니다.
         self.store.add(sender_key, "user", message, now)
         self.store.add(sender_key, "assistant", reply, now)
         return InquiryAnswer(answered=answered, body=body, reply=reply, sources=sources, tools_used=used)

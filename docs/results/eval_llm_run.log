@@ -1,0 +1,152 @@
+2026-11-23 18:57:25,624 [INFO] prayer_agent.agents - 등록: inquiry - 행사 문의 응대 (RAG + 일정·숙소·연락처 도구)
+2026-11-23 18:57:25,625 [INFO] prayer_agent.agents - 등록: classifier - 문의 분류·긴급도·감정 판단(구조화 출력)
+2026-11-23 18:57:25,625 [INFO] prayer_agent.agents - 등록: report - 문의 통계·미답변 요약 리포트(PDF)
+2026-11-23 18:57:25,625 [INFO] prayer_agent.agents - 등록: reminder - 참석자 맞춤 안내·리마인더(조건부 발송)
+2026-11-23 18:57:25,625 [INFO] prayer_agent.agents - 등록: promo - 홍보 문구·안내 음성(TTS) 생성
+2026-11-23 18:57:25,625 [INFO] prayer_agent.orchestrator - 수신 [kakao] 49e1c0f053b9…1000: 등록비 있나요?
+2026-11-23 18:57:26,452 [INFO] prayer_agent.llm - LLM 준비: Anthropic claude-sonnet-5-5
+2026-11-23 18:57:29,456 [INFO] prayer_agent.knowledge - 지식베이스 청킹 완료: 22개 조각
+2026-11-23 18:57:30,472 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 49e1c0f053b9…1000 (kakao) 120자
+2026-11-23 18:57:30,472 [INFO] prayer_agent.orchestrator - 처리 완료 4.85초
+2026-11-23 18:57:30,472 [INFO] prayer_agent.orchestrator - 수신 [sms] 66a415f57aa7…1001: 외부숙소 4인실 4명이면 얼마예요?
+2026-11-23 18:57:34,849 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 66a415f57aa7…1001 (sms) 184자
+2026-11-23 18:57:34,849 [INFO] prayer_agent.orchestrator - 처리 완료 4.38초
+2026-11-23 18:57:34,849 [INFO] prayer_agent.orchestrator - 수신 [sms] 203ca2b4e8eb…1002: 화요일 아침 셔틀 몇 시에 있어요?
+2026-11-23 18:57:38,255 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 203ca2b4e8eb…1002 (sms) 197자
+2026-11-23 18:57:38,255 [INFO] prayer_agent.orchestrator - 처리 완료 3.41초
+2026-11-23 18:57:38,255 [INFO] prayer_agent.orchestrator - 수신 [sms] d04c83696d18…1003: 침구류 가져가야 하나요?
+2026-11-23 18:57:42,509 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → d04c83696d18…1003 (sms) 172자
+2026-11-23 18:57:42,509 [INFO] prayer_agent.orchestrator - 처리 완료 4.25초
+2026-11-23 18:57:42,509 [INFO] prayer_agent.orchestrator - 수신 [kakao] ccf66f1ec47f…1004: 식권은 어디서 사요?
+2026-11-23 18:57:45,442 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → ccf66f1ec47f…1004 (kakao) 156자
+2026-11-23 18:57:45,442 [INFO] prayer_agent.orchestrator - 처리 완료 2.93초
+2026-11-23 18:57:45,443 [INFO] prayer_agent.orchestrator - 수신 [sms] f23729c212a3…1005: 아이들 맡길 곳 있나요?
+2026-11-23 18:57:48,958 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → f23729c212a3…1005 (sms) 126자
+2026-11-23 18:57:48,958 [INFO] prayer_agent.orchestrator - 처리 완료 3.52초
+2026-11-23 18:57:48,958 [INFO] prayer_agent.orchestrator - 수신 [sms] 737cef03a0fe…1006: 주차 가능한가요? 차 가져가려고요
+2026-11-23 18:57:54,925 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 737cef03a0fe…1006 (sms) 287자
+2026-11-23 18:57:54,925 [INFO] prayer_agent.orchestrator - 처리 완료 5.97초
+2026-11-23 18:57:54,926 [INFO] prayer_agent.orchestrator - 수신 [sms] d977d5dc1d01…1007: 환불 언제까지 되나요?
+2026-11-23 18:58:00,479 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 43자
+2026-11-23 18:58:00,479 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → d977d5dc1d01…1007 (sms) 190자
+2026-11-23 18:58:00,479 [INFO] prayer_agent.orchestrator - 처리 완료 5.55초
+2026-11-23 18:58:00,479 [INFO] prayer_agent.orchestrator - 수신 [sms] 9c88fc4ef585…1008: 단체 등록은 어떻게 하나요?
+2026-11-23 18:58:07,035 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 9c88fc4ef585…1008 (sms) 320자
+2026-11-23 18:58:07,035 [INFO] prayer_agent.orchestrator - 처리 완료 6.56초
+2026-11-23 18:58:07,035 [INFO] prayer_agent.orchestrator - 수신 [sms] 679ace584f8a…1009: 첫 강의 몇 시예요?
+2026-11-23 18:58:10,752 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 679ace584f8a…1009 (sms) 119자
+2026-11-23 18:58:10,752 [INFO] prayer_agent.orchestrator - 처리 완료 3.72초
+2026-11-23 18:58:10,752 [INFO] prayer_agent.orchestrator - 수신 [sms] acbf85d8e56f…1010: 기숙사 입금했는데 확인 문자가 아직도 안 와요. 왜 연락이 없나요?
+2026-11-23 18:58:15,521 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 68자
+2026-11-23 18:58:15,521 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → acbf85d8e56f…1010 (sms) 201자
+2026-11-23 18:58:15,521 [INFO] prayer_agent.orchestrator - 처리 완료 4.77초
+2026-11-23 18:58:15,522 [INFO] prayer_agent.orchestrator - 수신 [kakao] bc8b1adc9210…1011: 명단에 한 명 추가하고 싶은데 수정 어떻게 해요?
+2026-11-23 18:58:20,740 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 64자
+2026-11-23 18:58:20,740 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → bc8b1adc9210…1011 (kakao) 347자
+2026-11-23 18:58:20,740 [INFO] prayer_agent.orchestrator - 처리 완료 5.22초
+2026-11-23 18:58:20,740 [INFO] prayer_agent.orchestrator - 수신 [sms] a92fdde278f8…1012: 강사님 사모님도 오시나요?
+2026-11-23 18:58:25,774 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 46자
+2026-11-23 18:58:25,774 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → a92fdde278f8…1012 (sms) 103자
+2026-11-23 18:58:25,774 [INFO] prayer_agent.orchestrator - 처리 완료 5.03초
+2026-11-23 18:58:25,775 [INFO] prayer_agent.orchestrator - 수신 [sms] 34e9c4840725…1013: 교회 근처 맛집 추천해주세요
+2026-11-23 18:58:32,556 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 34e9c4840725…1013 (sms) 243자
+2026-11-23 18:58:32,556 [INFO] prayer_agent.orchestrator - 처리 완료 6.78초
+2026-11-23 18:58:32,556 [INFO] prayer_agent.orchestrator - 수신 [sms] 756d9cd857d2…1014: 반려견 데려가도 되나요?
+2026-11-23 18:58:35,807 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 45자
+2026-11-23 18:58:35,807 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 756d9cd857d2…1014 (sms) 103자
+2026-11-23 18:58:35,807 [INFO] prayer_agent.orchestrator - 처리 완료 3.25초
+2026-11-23 18:58:35,807 [INFO] prayer_agent.orchestrator - 수신 [sms] 855fac92053d…1015: 가족이랑 같이 자고 싶어요
+2026-11-23 18:58:41,878 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 49자
+2026-11-23 18:58:41,879 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 855fac92053d…1015 (sms) 258자
+2026-11-23 18:58:41,879 [INFO] prayer_agent.orchestrator - 처리 완료 6.07초
+2026-11-23 18:58:41,879 [INFO] prayer_agent.orchestrator - 수신 [kakao] 7f4c87b7b90a…1016: 지금 목원대 정문인데 셔틀이 안 보여요 급해요
+2026-11-23 18:58:46,289 [INFO] prayer_agent.tools - 셔틀 조회: 알 수 없는 날짜 '오늘' → 전체 일정 반환
+2026-11-23 18:58:48,141 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 58자
+2026-11-23 18:58:48,142 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 7f4c87b7b90a…1016 (kakao) 227자
+2026-11-23 18:58:48,142 [INFO] prayer_agent.orchestrator - 처리 완료 6.26초
+2026-11-23 18:58:48,142 [INFO] prayer_agent.orchestrator - 수신 [kakao] bb03bacef3f9…1017: 가방을 잃어버렸어요 본관 2층에 두고 온 것 같아요
+2026-11-23 18:58:52,977 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 61자
+2026-11-23 18:58:52,978 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → bb03bacef3f9…1017 (kakao) 147자
+2026-11-23 18:58:52,978 [INFO] prayer_agent.orchestrator - 처리 완료 4.84초
+2026-11-23 18:58:52,978 [INFO] prayer_agent.orchestrator - 수신 [sms] 7c7e89388bfe…1018: 감사합니다~
+2026-11-23 18:58:54,229 [INFO] prayer_agent.orchestrator - 수신 [sms] 481b9ab91265…1019: 네 알겠습니다 수고하세요
+2026-11-23 18:58:55,423 [INFO] prayer_agent.orchestrator - 수신 [kakao] b9d8e0d88516…1020: [광고] 여름 특가 숙박 50% 할인
+2026-11-23 18:58:55,423 [INFO] prayer_agent.orchestrator - 수신 [kakao] aa0bb8ade1db…1021: [Web발신] 인증번호 482913 를 입력해주세요
+2026-11-23 18:58:55,423 [INFO] prayer_agent.orchestrator - 수신 [sms] 5c2a7f86b03a…1022: 엄마 오늘 저녁 뭐 먹어?
+2026-11-23 18:58:56,578 [INFO] prayer_agent.orchestrator - 수신 [kakao] 3f3c5fb171bb…1023: 와이파이 비번 알려주세요
+2026-11-23 18:59:01,202 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 47자
+2026-11-23 18:59:01,202 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 3f3c5fb171bb…1023 (kakao) 103자
+2026-11-23 18:59:01,202 [INFO] prayer_agent.orchestrator - 처리 완료 4.62초
+2026-11-23 18:59:01,202 [INFO] prayer_agent.orchestrator - 수신 [kakao] 495c9b2736ba…1024: 샤워 시설 있나요?
+2026-11-23 18:59:06,321 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 495c9b2736ba…1024 (kakao) 203자
+2026-11-23 18:59:06,321 [INFO] prayer_agent.orchestrator - 처리 완료 5.12초
+2026-11-23 18:59:06,321 [INFO] prayer_agent.orchestrator - 수신 [kakao] aeab25d3d91b…1025: 교재 가격은요?
+2026-11-23 18:59:09,473 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → aeab25d3d91b…1025 (kakao) 119자
+2026-11-23 18:59:09,473 [INFO] prayer_agent.orchestrator - 처리 완료 3.15초
+2026-11-23 18:59:09,473 [INFO] prayer_agent.orchestrator - 수신 [sms] 42fc3f8dc0ab…1026: 외부숙소 2인실 1명 단독 요금 알려주세요
+2026-11-23 18:59:13,602 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 42fc3f8dc0ab…1026 (sms) 177자
+2026-11-23 18:59:13,603 [INFO] prayer_agent.orchestrator - 처리 완료 4.13초
+2026-11-23 18:59:13,603 [INFO] prayer_agent.orchestrator - 수신 [kakao] e89446907d4b…1027: 8월 4일 저녁에도 셔틀 있나요?
+2026-11-23 18:59:17,013 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → e89446907d4b…1027 (kakao) 225자
+2026-11-23 18:59:17,013 [INFO] prayer_agent.orchestrator - 처리 완료 3.41초
+2026-11-23 18:59:17,013 [INFO] prayer_agent.orchestrator - 수신 [kakao] bccac63a3806…1028: 작년보다 신청 방법이 너무 복잡해서 불편해요
+2026-11-23 18:59:21,605 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 57자
+2026-11-23 18:59:21,605 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → bccac63a3806…1028 (kakao) 285자
+2026-11-23 18:59:21,605 [INFO] prayer_agent.orchestrator - 처리 완료 4.59초
+2026-11-23 18:59:21,605 [INFO] prayer_agent.orchestrator - 수신 [kakao] 1c6b9f17e59b…1029: 해외 선교사인데 숙소비 면제되나요?
+2026-11-23 18:59:25,986 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 56자
+2026-11-23 18:59:25,986 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 1c6b9f17e59b…1029 (kakao) 149자
+2026-11-23 18:59:25,986 [INFO] prayer_agent.orchestrator - 처리 완료 4.38초
+2026-11-23 18:59:25,986 [INFO] prayer_agent.orchestrator - 수신 [sms] cf51d68ef4cd…1030: 등록 마감이 언제예요?
+2026-11-23 18:59:31,997 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → cf51d68ef4cd…1030 (sms) 244자
+2026-11-23 18:59:31,997 [INFO] prayer_agent.orchestrator - 처리 완료 6.01초
+2026-11-23 18:59:31,997 [INFO] prayer_agent.orchestrator - 수신 [sms] 2e2714b2ed26…1031: 수요일 밤에 하루 더 자도 되나요?
+2026-11-23 18:59:36,706 [INFO] prayer_agent.outbox - [OUTBOX] staff_alert → 담당자(운영팀) (admin) 54자
+2026-11-23 18:59:36,707 [INFO] prayer_agent.outbox - [OUTBOX] auto_reply → 2e2714b2ed26…1031 (sms) 114자
+2026-11-23 18:59:36,707 [INFO] prayer_agent.orchestrator - 처리 완료 4.71초
+# 예시 문의 일괄 처리 결과
+
+- 실행 시각: 2026-11-23 18:57 (KST)
+- LLM 모드: Anthropic Claude · claude-sonnet-5-5
+- 데이터: data/sample_inquiries.json (예시·가상 데이터 32건)
+
+| # | 문의 | 결과 | 분류 | 긴급도 | 감정 | 도구 | 담당자 알림 |
+|---|---|---|---|---|---|---|---|
+| 1 | 등록비 있나요? | 답변 | 등록 | 보통 | 중립 | get_event_overview, search_knowledge | 필요 없음 |
+| 2 | 외부숙소 4인실 4명이면 얼마예요? | 답변 | 숙소 | 보통 | 중립 | calc_lodging_fee | 필요 없음 |
+| 3 | 화요일 아침 셔틀 몇 시에 있어요? | 답변 | 일정·셔틀 | 보통 | 중립 | get_shuttle_schedule | 필요 없음 |
+| 4 | 침구류 가져가야 하나요? | 답변 | 숙소 | 낮음 | 중립 | search_knowledge | 필요 없음 |
+| 5 | 식권은 어디서 사요? | 답변 | 식사 | 보통 | 중립 | search_knowledge | 필요 없음 |
+| 6 | 아이들 맡길 곳 있나요? | 답변 | 시설·편의 | 보통 | 중립 | search_knowledge, get_event_overview | 필요 없음 |
+| 7 | 주차 가능한가요? 차 가져가려고요 | 답변 | 교통·주차 | 보통 | 중립 | search_knowledge, get_event_overview | 필요 없음 |
+| 8 | 환불 언제까지 되나요? | 답변 | 환불·입금 | 높음 | 중립 | search_knowledge, get_event_overview | 긴급 → 운영팀 알림(모의) |
+| 9 | 단체 등록은 어떻게 하나요? | 답변 | 등록 | 보통 | 중립 | search_knowledge, get_contact | 필요 없음 |
+| 10 | 첫 강의 몇 시예요? | 답변 | 일정·셔틀 | 보통 | 중립 | get_event_overview, search_knowledge | 필요 없음 |
+| 11 | 기숙사 입금했는데 확인 문자가 아직도 안 와요. 왜 연락이 없나요? | 답변 | 환불·입금 | 보통 | 부정 | search_knowledge, get_contact | 불만 → 운영팀 알림(모의) |
+| 12 | 명단에 한 명 추가하고 싶은데 수정 어떻게 해요? | 답변 | 등록 | 보통 | 중립 | search_knowledge, get_contact | 담당자 확인 → 운영팀 알림(모의) |
+| 13 | 강사님 사모님도 오시나요? | 사무실 안내 | 일정·셔틀 | 낮음 | 중립 | search_knowledge, get_event_overview, search_knowledge | 미답변 → 운영팀 알림(모의) |
+| 14 | 교회 근처 맛집 추천해주세요 | 답변 | 식사 | 낮음 | 중립 | search_knowledge, get_event_overview | 필요 없음 |
+| 15 | 반려견 데려가도 되나요? | 사무실 안내 | 시설·편의 | 보통 | 중립 | search_knowledge, search_knowledge, get_event_overview | 미답변 → 운영팀 알림(모의) |
+| 16 | 가족이랑 같이 자고 싶어요 | 답변 | 숙소 | 보통 | 중립 | search_knowledge, search_knowledge, get_contact | 담당자 확인 → 운영팀 알림(모의) |
+| 17 | 지금 목원대 정문인데 셔틀이 안 보여요 급해요 | 답변 | 일정·셔틀 | 높음 | 부정 | get_event_overview, get_shuttle_schedule, search_knowledge, get_contact, days_until_event | 긴급 → 운영팀 알림(모의) |
+| 18 | 가방을 잃어버렸어요 본관 2층에 두고 온 것 같아요 | 답변 | 시설·편의 | 높음 | 중립 | search_knowledge, get_contact | 긴급 → 운영팀 알림(모의) |
+| 19 | 감사합니다~ | 건너뜀(이력 없는 인사) | - | - | - | - | - |
+| 20 | 네 알겠습니다 수고하세요 | 건너뜀(이력 없는 인사) | - | - | - | - | - |
+| 21 | [광고] 여름 특가 숙박 50% 할인 | 건너뜀(광고 문자) | - | - | - | - | - |
+| 22 | [Web발신] 인증번호 482913 를 입력해주세요 | 건너뜀(인증번호 문자) | - | - | - | - | - |
+| 23 | 엄마 오늘 저녁 뭐 먹어? | 건너뜀(행사무관) | - | - | - | - | - |
+| 24 | 와이파이 비번 알려주세요 | 사무실 안내 | 시설·편의 | 보통 | 중립 | search_knowledge | 미답변 → 운영팀 알림(모의) |
+| 25 | 샤워 시설 있나요? | 답변 | 시설·편의 | 보통 | 중립 | search_knowledge | 필요 없음 |
+| 26 | 교재 가격은요? | 답변 | 기타 | 보통 | 중립 | search_knowledge, get_event_overview | 필요 없음 |
+| 27 | 외부숙소 2인실 1명 단독 요금 알려주세요 | 답변 | 숙소 | 보통 | 중립 | calc_lodging_fee | 필요 없음 |
+| 28 | 8월 4일 저녁에도 셔틀 있나요? | 답변 | 일정·셔틀 | 보통 | 중립 | get_shuttle_schedule, get_event_overview | 필요 없음 |
+| 29 | 작년보다 신청 방법이 너무 복잡해서 불편해요 | 답변 | 등록 | 보통 | 부정 | search_knowledge, get_contact | 불만 → 운영팀 알림(모의) |
+| 30 | 해외 선교사인데 숙소비 면제되나요? | 답변 | 숙소 | 보통 | 중립 | search_knowledge, search_knowledge | 담당자 확인 → 운영팀 알림(모의) |
+| 31 | 등록 마감이 언제예요? | 답변 | 등록 | 보통 | 중립 | search_knowledge, get_event_overview, search_knowledge | 필요 없음 |
+| 32 | 수요일 밤에 하루 더 자도 되나요? | 답변 | 숙소 | 보통 | 중립 | search_knowledge, get_event_overview | 담당자 확인 → 운영팀 알림(모의) |
+
+**요약**: 수신 32건 · 답장 27건(이 중 사무실 안내가 아닌 답변 24건) · 건너뜀 5건 · 담당자 알림 12건
+
+## 실제 답장 문구
+
+saved: /workspace/sejong/agent-prayer-conf/docs/results/eval_llm.md
