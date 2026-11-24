@@ -1,8 +1,10 @@
 """장면별 화면 녹화(docs/video/scenes/sceneNN.mp4) + 내레이션 mp3 → 시연 영상 (ffmpeg).
 
-내레이션 입력 (docs/narration.md 의 s01~s12 와 같은 번호):
-  1) 장면별 파일:  docs/video/audio/s01.mp3 ~ s12.mp3        (권장)
-  2) 한 파일:      docs/video/audio/narration.mp3            → 장면 사이 2초 이상 쉰 구간에서 12조각으로 자동 분할
+내레이션 입력 (docs/narration.md 의 s01~sNN 과 같은 번호. 장면 수 N 은 narration.md 에서 자동으로 셉니다):
+  1) 장면별 파일:  docs/video/audio/s01.mp3 ~ sNN.mp3        (권장)
+  2) 한 파일:      docs/video/audio/narration.mp3            → 장면 사이 2초 이상 쉰 구간에서 N조각으로 자동 분할
+장면을 하나 더할 때(예: 마지막 강의): narration.md 에 '## s16 · 제목 (약 40초)' 를 쓰고
+record_scenes.py 에 함수 s16 을 더한 뒤, 문서 장면이면 아래 DOC_SCENES 에 번호를 넣으면 됩니다.
 
 싱크 규칙 (장면마다):
   - 장면 길이 = 내레이션 길이 + 앞 0.5초 + 뒤 0.8초
@@ -28,17 +30,17 @@ VIDEO = ROOT / "docs" / "video"
 SCENES = VIDEO / "scenes"
 OUT = VIDEO / "out"
 FONT_DIR = "/usr/share/fonts/truetype/sand-box/google/Nanum Gothic"
-N = 12
+N = 0  # narration.md 의 장면 수 (main 에서 채움)
 LEAD, TAIL, MAX_SPEED = 0.5, 0.8, 1.8
 # 화면이 녹음보다 짧을 때 '느리게 재생'으로 채울 수 있는 최대 배율.
 # 문서·다이어그램 장면(확대/스크롤 애니메이션)은 느리게 해도 자연스러워 3배까지, 앱 장면은 1.25배까지만.
-DOC_SCENES = {1, 2, 3, 11, 12}
+DOC_SCENES = {1, 2, 3, 14, 15}
 MAX_SLOW = {"doc": 3.0, "app": 1.25}
 W, H = 1280, 720
 
 # 자막에서는 읽기용 표기(한글 발음)를 원래 표기로 바꿔 보여 줍니다.
 SUB_FIX = {"에이아이": "AI", "버전 영": "v0", "앤트로픽의 클로드 소넷": "Anthropic Claude Sonnet", "클로드": "Claude",
-           "수퍼바이저": "Supervisor", "리포트랩": "ReportLab", "RAG": "RAG"}
+           "수퍼바이저": "Supervisor", "랭그래프": "LangGraph", "리포트랩": "ReportLab", "RAG": "RAG"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("build_video")
@@ -83,13 +85,13 @@ def narration() -> dict:
 
 
 def split_single(mp3: Path, out_dir: Path) -> None:
-    """한 파일 녹음을 가장 긴 무음 11곳에서 잘라 s01~s12.mp3 로 나눕니다."""
+    """한 파일 녹음을 가장 긴 무음 N-1곳에서 잘라 s01~sNN.mp3 로 나눕니다."""
     err = run(["ffmpeg", "-i", mp3, "-af", "silencedetect=noise=-35dB:d=1.2", "-f", "null", "-"]).stderr
     starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", err)]
     ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", err)]
     gaps = sorted(zip(starts, ends), key=lambda g: g[1] - g[0], reverse=True)[: N - 1]
     if len(gaps) < N - 1:
-        log.error("쉬는 구간이 %d곳뿐이라 12장면으로 나눌 수 없습니다. 장면 사이를 2초 이상 쉬어 주세요.", len(gaps))
+        log.error("쉬는 구간이 %d곳뿐이라 %d장면으로 나눌 수 없습니다. 장면 사이를 2초 이상 쉬어 주세요.", len(gaps), N)
         raise SystemExit(1)
     cuts = [0.0] + sorted((s + e) / 2 for s, e in gaps) + [duration(mp3)]
     for i in range(N):
@@ -97,7 +99,7 @@ def split_single(mp3: Path, out_dir: Path) -> None:
              "-af", "silenceremove=start_periods=1:start_threshold=-40dB,areverse,"
                     "silenceremove=start_periods=1:start_threshold=-40dB,areverse",
              out_dir / f"s{i+1:02d}.mp3"])
-    log.info("한 파일 녹음을 12조각으로 나눴습니다: %s", [round(c, 1) for c in cuts])
+    log.info("한 파일 녹음을 %d조각으로 나눴습니다: %s", N, [round(c, 1) for c in cuts])
 
 
 def build_part(n: int, target: float, audio, work: Path) -> Path:
@@ -135,13 +137,20 @@ def srt_time(t: float) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--audio", default=str(VIDEO / "audio"), help="s01.mp3~s12.mp3 (또는 narration.mp3) 폴더")
+    ap.add_argument("--audio", default=str(VIDEO / "audio"), help="s01.mp3~sNN.mp3 (또는 narration.mp3) 폴더")
     ap.add_argument("--preview", action="store_true", help="목소리 없이 narration.md 목표 길이로 미리보기")
     ap.add_argument("--name", default=None, help="출력 파일 이름 (기본: final 또는 preview_no_voice_subs)")
     ap.add_argument("--no-subs", action="store_true", help="자막 없이")
     args = ap.parse_args()
 
+    global N
     nar = narration()
+    N = max(nar)
+    missing = [n for n in range(1, N + 1) if n not in nar or not (SCENES / f"scene{n:02d}.mp4").exists()]
+    if missing:
+        log.error("narration.md 또는 scenes/ 에 빠진 장면 번호가 있습니다: %s", missing)
+        raise SystemExit(1)
+    log.info("장면 %d개 (narration.md 기준, 목표 합계 %.0f초)", N, sum(v[0] for v in nar.values()))
     audio_dir = Path(args.audio)
     audio_dir = audio_dir if audio_dir.is_absolute() else ROOT / audio_dir
     if not args.preview and not (audio_dir / "s01.mp3").exists() and (audio_dir / "narration.mp3").exists():

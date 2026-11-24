@@ -26,6 +26,8 @@ from prayer_agent.config import DATA_DIR  # noqa: E402
 from prayer_agent.llm import provider_label  # noqa: E402
 from prayer_agent.orchestrator import Orchestrator  # noqa: E402
 from prayer_agent.outbox import clear_outbox, read_outbox  # noqa: E402
+from prayer_agent import resilience  # noqa: E402
+from prayer_agent.tools import _load_bookings, clear_bookings  # noqa: E402
 
 # 페이지 기본 설정 (넓은 화면 레이아웃: 왼쪽 입력 / 오른쪽 결과를 나란히 보여 주기 위함)
 st.set_page_config(page_title="기도 컨퍼런스 운영 에이전트", page_icon="🙏", layout="wide")
@@ -93,15 +95,24 @@ with st.sidebar:
         clear_outbox()
         system.store.clear()
         system.registry.get("reminder").sent_keys.clear()
+        clear_bookings()  # 셔틀 좌석 예약(모의) DB 도 비움
+        st.session_state.pop("chat", None)
         st.success("초기화했습니다.")
+    st.divider()
+    # 13주차 3교시: 실제 서비스의 5~10% 요청은 실패한다 → 일부러 장애를 내서 폴백이 동작하는지 보여 줍니다.
+    st.subheader("🧪 장애 시뮬레이션")
+    f1 = st.toggle("응대 에이전트 LLM 오류", key="fault_inquiry")
+    f2 = st.toggle("번역 LLM 오류", key="fault_translate")
+    resilience.set_fault("inquiry", -1 if f1 else 0)
+    resilience.set_fault("translate", -1 if f2 else 0)
     st.warning("모든 문의·참석자는 **예시(가상) 데이터**입니다.\n실제 문자·카톡은 보내지 않고 '발송함'에만 기록합니다.")
 
 st.title("🙏 기도 컨퍼런스 운영 에이전트")
 st.caption("v0 규칙·템플릿 자동응답 → 멀티 에이전트(분류 · RAG 응대 · 리포트 · 리마인더 · 홍보)로 발전시킨 버전")
 
 # 시연 흐름과 같은 순서의 탭 6개
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
-    ["📱 문의 자동응대", "🧭 운영자 명령", "📊 운영 리포트", "⏰ 리마인더", "📮 발송함(모의)", "📣 홍보 문구"])
+tab1, tab_chat, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+    ["📱 문의 자동응대", "💬 대화형 상담", "🧭 운영자 명령", "📊 운영 리포트", "⏰ 리마인더", "📮 발송함(모의)", "📣 홍보 문구"])
 
 # ---------------- 1. 문의 자동응대 ----------------
 # 왼쪽: 문의 입력 / 오른쪽: 오케스트레이터가 남긴 단계별 trace 와 최종 답장
@@ -131,6 +142,50 @@ with tab1:
                 st.html(phone_bubble(result["reply"]))  # st.html: 마크다운 해석 없이 그대로 표시
             else:
                 st.warning(f"답장하지 않음 — {result.get('reason')}")
+
+# ---------------- 1-2. 대화형 상담 (12주차 2·3교시 + 13주차 3교시) ----------------
+# 참석자 한 명과 이어지는 대화를 st.session_state 에 세션으로 보관합니다 (새로고침 전까지 유지).
+# 같은 세션은 같은 가짜 번호로 처리되므로, "예약할게요" → "김은혜입니다"처럼 나눠 말해도 이어서 이해합니다.
+with tab_chat:
+    st.subheader("참석자와 이어지는 대화 — 예약(함수 호출) · 다국어 · 폴백을 한 화면에서")
+    st.caption("예) 8월 3일 아침 9시 셔틀 2자리 예약하고 싶어요 / How much is a 2-person room? / シャトルは何時ですか？")
+    if "chat" not in st.session_state:
+        import random
+        st.session_state.chat = {"sid": f"010-0000-{random.randint(5000, 9999)}", "messages": []}
+    chat = st.session_state.chat
+    k1, k2, k3 = st.columns(3)
+    k1.metric("대화 턴 수", len([m for m in chat["messages"] if m["role"] == "user"]))
+    k2.metric("세션(가짜 번호)", chat["sid"][-4:])
+    k3.metric("셔틀 예약(모의)", len(_load_bookings()))
+    for i, m in enumerate(chat["messages"]):
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"].replace("\n", "  \n"))
+            if m.get("meta"):
+                st.caption(m["meta"])
+            if m.get("trace"):  # 가장 최근 답장의 처리 단계만 펼쳐서 보여 줍니다
+                with st.expander("LangGraph 처리 단계", expanded=i == len(chat["messages"]) - 1):
+                    for t in m["trace"]:
+                        st.markdown(f"**{t['step']}** — {describe(t['result'])}")
+    if prompt := st.chat_input("참석자 메시지를 입력하세요", key="attendee_chat"):
+        chat["messages"].append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        with st.chat_message("assistant"):
+            with st.status("LangGraph 워크플로우 실행 중…", expanded=False) as status:
+                result = system.handle_incoming("kakao", chat["sid"], prompt, now=now)
+                for t in result["trace"]:
+                    st.markdown(f"**{t['step']}** — {describe(t['result'])}")
+                status.update(label="처리 단계 보기", state="complete")
+            reply = result.get("reply") or f"(답장하지 않음 — {result.get('reason')})"
+            lang = result.get("language", {})
+            tools = ", ".join((result.get("answer") or {}).get("tools_used", [])) or "-"
+            meta = (f"언어 {lang.get('language_name', '-')} · 경로 `{result.get('path') or '-'}` · 도구 {tools}")
+            st.markdown(reply.replace("\n", "  \n"))
+            st.caption(meta)
+        chat["messages"].append({"role": "assistant", "content": reply, "meta": meta, "trace": result["trace"]})
+        st.rerun()
+    with st.expander("셔틀 좌석 예약 DB (모의) 보기"):
+        st.json(_load_bookings())
 
 # ---------------- 2. 운영자 명령 ----------------
 # 13장 Streamlit 채팅 UI 와 같은 구조: 계획(판단 근거·실행 모드·작업 목록) → 에이전트별 결과 → 요약

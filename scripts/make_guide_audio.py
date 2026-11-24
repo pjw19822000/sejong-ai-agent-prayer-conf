@@ -1,4 +1,4 @@
-"""narration.md 를 TTS(gTTS)로 읽어 '가이드 음성'을 만듭니다 → docs/video/guide/s01.mp3 ~ s12.mp3
+"""narration.md 를 TTS(gTTS)로 읽어 '가이드 음성'을 만듭니다 → docs/video/guide/s01.mp3 ~ sNN.mp3 (narration.md 장면 수만큼)
 
 용도: 1) 녹음 전에 장면별 길이·말 속도를 참고, 2) build_video.py 싱크 파이프라인을 미리 검증.
 최종 영상에는 정원 님이 직접 녹음한 목소리를 씁니다.

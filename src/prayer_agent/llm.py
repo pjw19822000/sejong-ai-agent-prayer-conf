@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from functools import lru_cache
 from typing import Optional
 
@@ -93,7 +94,7 @@ def message_text(msg) -> str:
     # AIMessage 가 아니라 문자열이 직접 들어와도 처리할 수 있게 content 가 없으면 그대로 씁니다.
     content = getattr(msg, "content", msg)
     if isinstance(content, str):
-        return content.strip()
+        return strip_reasoning_leak(content)
     parts = []
     # 블록 목록 예: [{'type': 'thinking', ...}, {'type': 'text', 'text': '답변'}] → '답변'만 남김
     for block in content or []:
@@ -101,7 +102,19 @@ def message_text(msg) -> str:
             parts.append(block)
         elif isinstance(block, dict) and block.get("type") == "text":
             parts.append(block.get("text", ""))
-    return "".join(parts).strip()
+    return strip_reasoning_leak("".join(parts))
+
+
+# 12~13주차 실측에서 중국어 번역문 맨 앞에 'thinking.>' 같은 조각이 한 번 섞여 나왔습니다(트러블슈팅 #17).
+# 블록 분리(message_text)로는 못 잡는 '텍스트 안의 사고 흔적'이라, 앞부분 표식과 <thinking> 태그만 지웁니다.
+_LEAK_TAG = re.compile(r"<thinking>.*?</thinking>", re.S | re.I)
+_LEAK_HEAD = re.compile(r"^\s*(?:</?thinking[^>\n]*>|thinking[.:]?\s*>)\s*", re.I | re.M)
+
+
+def strip_reasoning_leak(text: str) -> str:
+    """답장 글에 섞인 사고 흔적('<thinking>…</thinking>', 줄 맨 앞 'thinking.>')을 지웁니다."""
+    text = _LEAK_TAG.sub("", text or "")
+    return _LEAK_HEAD.sub("", text).strip()
 
 
 def provider_label() -> str:

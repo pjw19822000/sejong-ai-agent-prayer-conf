@@ -20,8 +20,9 @@ from ..knowledge import get_line_index
 from ..llm import get_llm, message_text
 from ..memory import OPENING_WINDOW, ConversationStore
 from ..schemas import AgentRequest, AgentResponse, InquiryAnswer
-from ..tools import (ALL_TOOLS, calc_lodging_fee, days_until_event, get_contact,
-                     get_shuttle_schedule)
+from ..resilience import maybe_fail
+from ..tools import (ALL_TOOLS, calc_lodging_fee, cancel_shuttle_reservation, days_until_event, get_contact,
+                     get_shuttle_schedule, reserve_shuttle_seat)
 from .base import BaseAgent
 
 logger = logging.getLogger("prayer_agent.inquiry")
@@ -41,6 +42,9 @@ SYSTEM_PROMPT = f"""당신은 '2027 기도 컨퍼런스' 문의 응대 에이전
 4. 3문장 이내, 존댓말, 이모지 없이 간결하게. 필요하면 '- ' 목록 2~4줄.
    문의자가 불편·불만을 말하면 첫 문장에서 먼저 공감하고 사과한 뒤 확인된 사실만 안내합니다.
 5. 문자로 읽기 쉽도록 마크다운 굵게(**) 표시는 쓰지 않습니다.
+6. 셔틀 좌석 예약·취소 요청(12주차 함수 호출)은 check_shuttle_seats → reserve_shuttle_seat 순서로 도구를 씁니다.
+   이름·날짜·출발 시간·인원 중 빠진 것이 있으면 '{UNKNOWN_MARK}' 대신 빠진 정보만 묻는 한 문장으로 답합니다.
+   예약번호는 reserve_shuttle_seat 결과에 나온 번호만 그대로 씁니다 (절대 지어내지 않음).
 """
 
 # v0 시스템이 그랬듯, 모델이 규칙을 어기고 덧붙인 인사·맺음 문장을 코드에서 한 번 더 지웁니다.
@@ -84,6 +88,10 @@ class InquiryAgent(BaseAgent):
     def _offline_tools(self, message: str, today: date) -> Tuple[List[str], List[str]]:
         """키워드로 도구를 골라 실행합니다. (결과 텍스트 목록, 사용한 도구 이름 목록)"""
         outputs, used = [], []
+        # 12주차 2교시: 셔틀 좌석 예약·취소는 '행동 요청'이라 조회 도구보다 먼저 처리합니다 (수업의 라우터 패턴).
+        booking = self._offline_booking(message)
+        if booking:
+            return [booking[0]], [booking[1]]
         # 질문 하나에 여러 도구가 맞을 수 있어(예: '기숙사 요금이랑 담당자 번호') if 를 나란히 둡니다.
         if re.search(r"셔틀|버스", message):
             day = message
@@ -103,6 +111,28 @@ class InquiryAgent(BaseAgent):
         if re.search(r"며칠|디데이|D-|얼마나 남", message):
             outputs.append(days_until_event.invoke({"today": today.isoformat()})); used.append("days_until_event")
         return outputs, used
+
+    @staticmethod
+    def _offline_booking(message: str) -> Optional[Tuple[str, str]]:
+        """오프라인 예약 경로: 정규식으로 날짜·시간·인원·이름을 뽑아 예약 도구를 직접 호출합니다.
+        예약 요청이 아니면 None, 정보가 모자라면 되묻는 문장을 돌려줍니다."""
+        if not re.search(r"예약|취소", message) or not re.search(r"셔틀|버스|좌석|S-\d", message, re.I):
+            return None
+        rid = re.search(r"S-\d{5,6}-\d{3}", message, re.I)
+        if "취소" in message:
+            if not rid:
+                return "취소하실 예약번호(S-로 시작)를 알려 주세요.", "ask_missing_info"
+            return cancel_shuttle_reservation.invoke({"reservation_id": rid.group(0)}), "cancel_shuttle_reservation"
+        day = re.search(r"8\s*[/월.]\s*[234]\s*일?|[월화수]요일|첫날|둘째\s*날|셋째\s*날|마지막\s*날", message)
+        tm = re.search(r"(오전|오후|새벽|저녁|밤)?\s*\d{1,2}\s*(:\s*\d{2}|시(\s*\d{2}\s*분)?)", message)
+        seats = re.search(r"(\d)\s*(명|석|자리)", message)
+        name = re.search(r"(?:이름은|예약자는?|저는)\s*([가-힣]{2,4}?)(?=입니다|이에요|예요|이고|[\s.,]|$)", message)
+        missing = [k for k, v in (("이름", name), ("날짜", day), ("출발 시간", tm), ("인원", seats)) if not v]
+        if missing:
+            return f"셔틀 좌석 예약을 도와드릴게요. {', '.join(missing)}을(를) 알려 주세요.", "ask_missing_info"
+        t = tm.group(0).replace("분", "").replace(" ", "")
+        return reserve_shuttle_seat.invoke({"day": day.group(0), "time": t, "seats": int(seats.group(1)),
+                                            "name": name.group(1)}), "reserve_shuttle_seat"
 
     @staticmethod
     def is_confident(score: float, coverage: float) -> bool:
@@ -128,8 +158,32 @@ class InquiryAgent(BaseAgent):
         body = "\n".join(f"- {h[3]}" for h in picked)
         return True, body, [f"{h[2]} | {h[3][:40]}" for h in picked]
 
-    def answer_offline(self, message: str, today: date) -> Tuple[bool, str, List[str], List[str]]:
+    @staticmethod
+    def merge_booking_followup(message: str, history: Optional[List[dict]]) -> str:
+        """오프라인에서 '예약할게요' → (되물음) → '김은혜입니다' 처럼 나눠 말한 예약을 한 문장으로 합칩니다.
+
+        실측(docs/results/week12_13_offline.md)에서 두 번째 턴이 예약으로 이어지지 않아 추가했습니다.
+        직전 답장이 예약 되물음일 때만 직전 문의와 합칩니다 (다른 대화에는 영향 없음).
+        """
+        if not history:
+            return message
+        text = lambda m: m.get("text") or m.get("content") or ""  # ConversationStore 는 'text' 키를 씀
+        last_bot = next((text(m) for m in reversed(history) if m["role"] == "assistant"), "")
+        last_user = next((text(m) for m in reversed(history) if m["role"] == "user"), "")
+        if "셔틀 좌석 예약을 도와드릴게요" not in last_bot or not last_user:
+            return message
+        only_name = re.fullmatch(r"\s*(?:제\s*이름은\s*)?([가-힣]{2,4}?)(?:입니다|이에요|예요)?[.!~\s]*", message)
+        extra = f"이름은 {only_name.group(1)}입니다" if only_name else message
+        return f"{last_user} {extra}"
+
+    def answer_offline(self, message: str, today: date,
+                       history: Optional[List[dict]] = None) -> Tuple[bool, str, List[str], List[str]]:
         """오프라인 경로: 도구 키워드가 맞으면 도구 결과, 아니면 지식베이스 발췌."""
+        merged = self.merge_booking_followup(message, history)
+        if merged != message:
+            booking = self._offline_booking(merged)
+            if booking:
+                return True, booking[0], [], [booking[1]]
         # 요금·셔틀·연락처처럼 '정확한 값' 질문은 지식베이스 발췌보다 도구 결과를 우선합니다.
         tool_out, used = self._offline_tools(message, today)
         if tool_out:
@@ -170,40 +224,49 @@ class InquiryAgent(BaseAgent):
 
     # ---------- 진입점 ----------
     def respond(self, message: str, sender_key: str = "demo", now: Optional[datetime] = None,
-                closing: bool = False, upset: bool = False) -> InquiryAnswer:
+                closing: bool = False, upset: bool = False, strict: bool = False,
+                force_rules: bool = False) -> InquiryAnswer:
         """문의 한 건에 대한 최종 답장을 만듭니다.
 
         Args:
             closing: 대화를 끝내는 인사라 마무리 문구로 답할지
             upset: 분류 에이전트가 '부정(불만)'으로 판단했는지. 오프라인에서는 발췌 답변 대신
                    사과 + 담당자 연락 안내로 답합니다 (엉뚱한 발췌가 불만을 키운 사례가 있었음).
+            strict: True 면 LLM 오류를 삼키지 않고 그대로 올립니다. LangGraph 파이프라인(13주차)이
+                    오류를 받아 '재시도 → 규칙 모드 대체 → 기본 응답' 폴백을 직접 고르기 위해 씁니다.
+            force_rules: True 면 LLM 이 있어도 규칙(오프라인) 경로로 답합니다 (폴백 경로).
         """
         now = now or datetime.now()
         # 60분 안에 이미 답장했으면 첫 인사를 생략합니다 (같은 인사가 반복되면 스팸처럼 보임).
         first_reply = not self.store.replied_within(sender_key, OPENING_WINDOW, now)
         # 같은 발신자의 최근 24시간 대화 (이어지는 질문 이해용)
         history = self.store.recent(sender_key, now)
+        llm = None if force_rules else get_llm()
+        path = "llm" if llm is not None else ("rules(fallback)" if force_rules else "rules")
         if closing:
             answered, body, sources, used = True, "", [], []
         # 오프라인에서 불만 문의는 발췌 대신 정해진 사과 문구 + 담당자 연결 (LLM 모드는 프롬프트 규칙으로 공감 후 답변)
-        elif upset and get_llm() is None:
+        elif upset and llm is None:
             answered, body, sources, used = True, APOLOGY, [], ["escalate_to_staff"]
         else:
-            llm = get_llm()
             try:
                 if llm is None:
-                    answered, body, sources, used = self.answer_offline(message, now.date())
+                    answered, body, sources, used = self.answer_offline(message, now.date(), history)
                 else:
+                    maybe_fail("inquiry")  # 13주차 3교시: 장애 시뮬레이션 스위치가 켜져 있으면 여기서 예외
                     answered, body, sources, used = self.answer_online(llm, message, history, now.date())
             except Exception as exc:  # LLM 오류·시간 초과 → v0 와 같이 사무실 안내로 대체
+                if strict:
+                    raise
                 logger.error("응답 생성 실패 → 사무실 안내로 대체: %s", exc)
-                answered, body, sources, used = False, "", [], []
+                answered, body, sources, used, path = False, "", [], [], "default"
         # 템플릿 적용: (첫 인사) + 본문 또는 사무실 안내 + 맺음말/마무리 인사
         reply = self.wrap(body, answered, first_reply, closing)
         # 문의와 답장을 모두 기억해 다음 질문의 맥락과 '첫 인사 생략' 판단에 씁니다.
         self.store.add(sender_key, "user", message, now)
         self.store.add(sender_key, "assistant", reply, now)
-        return InquiryAnswer(answered=answered, body=body, reply=reply, sources=sources, tools_used=used)
+        return InquiryAnswer(answered=answered, body=body, reply=reply, sources=sources, tools_used=used,
+                             first_reply=first_reply, closing=closing, path=path)
 
     def execute(self, request: AgentRequest) -> AgentResponse:
         """운영자 명령 경로의 진입점 (예: '외부숙소 2인실 요금 알려줘')."""

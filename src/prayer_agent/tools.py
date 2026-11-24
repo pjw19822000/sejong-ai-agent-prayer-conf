@@ -128,3 +128,117 @@ def search_knowledge(query: str) -> str:
 # 문의 응대 에이전트(create_agent)에 넘기는 도구 목록
 # 문의 응대 에이전트에 한꺼번에 넘기는 도구 목록. 새 도구는 여기에 추가만 하면 LLM 이 바로 쓸 수 있습니다.
 ALL_TOOLS = [get_event_overview, get_shuttle_schedule, calc_lodging_fee, get_contact, days_until_event, search_knowledge]
+
+
+# ---------------- 12주차 2교시: 예약 처리 함수 호출 (셔틀 좌석 예약) ----------------
+# 수업의 check_availability / make_reservation / cancel_reservation '예약 함수 3종 세트'를
+# 셔틀 좌석 예약으로 바꿨습니다. 가상 예약 DB 는 outputs/shuttle_bookings.json (모의, 실제 예약 아님).
+from .config import OUTPUT_DIR  # noqa: E402
+
+BOOKING_PATH = OUTPUT_DIR / "shuttle_bookings.json"
+
+
+def _load_bookings() -> dict:
+    """가상 예약 DB 를 읽습니다. 파일이 없으면 빈 DB."""
+    if BOOKING_PATH.exists():
+        return json.loads(BOOKING_PATH.read_text(encoding="utf-8"))
+    return {}
+
+
+def _save_bookings(db: dict) -> None:
+    """가상 예약 DB 를 저장합니다."""
+    BOOKING_PATH.parent.mkdir(parents=True, exist_ok=True)
+    BOOKING_PATH.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def clear_bookings() -> None:
+    """시연·테스트 초기화용: 가상 예약 DB 를 비웁니다."""
+    if BOOKING_PATH.exists():
+        BOOKING_PATH.unlink()
+
+
+def booking_exists(res_id: str) -> bool:
+    """예약번호가 실제로 DB 에 있는지 (답장 품질 검사에서 '지어낸 예약번호'를 잡는 데 씀)."""
+    return res_id in _load_bookings()
+
+
+def _normalize_time(t: str) -> str:
+    """'오전 9시', '9:00', '09시', '21:50' → 'HH:MM'. 못 알아들으면 원문."""
+    m = re.search(r"(\d{1,2})\s*[:시]\s*(\d{2})?", t)
+    if not m:
+        return t.strip()
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    if ("오후" in t or "저녁" in t or "밤" in t) and h < 12:
+        h += 12
+    return f"{h:02d}:{mi:02d}"
+
+
+def _trip_key(day: str, time_: str):
+    """(정규화된 'M/D HH:MM' 키, 오류 메시지). 예약 가능한 운행이 아니면 키 None."""
+    cfg = event_info()["shuttle_booking"]
+    d, t = _normalize_day(day), _normalize_time(time_)
+    if d not in cfg["trips"]:
+        return None, f"{day}에는 좌석 예약 셔틀이 없습니다. 예약 가능한 날짜: 8/3, 8/4 (8/2는 수시 운행이라 예약 불필요)"
+    if t not in cfg["trips"][d]:
+        return None, f"{d} {t} 출발 셔틀은 없습니다. {d} 예약 가능 시간: {', '.join(cfg['trips'][d])}"
+    return f"{d} {t}", ""
+
+
+def _remaining(key: str, db: dict) -> int:
+    """운행 한 편의 남은 좌석 = 정원 - (미리 찬 좌석 + 예약 DB 합계)."""
+    cfg = event_info()["shuttle_booking"]
+    used = cfg["prebooked"].get(key, 0) + sum(b["seats"] for b in db.values() if b["trip"] == key)
+    return cfg["seats_per_trip"] - used
+
+
+@tool
+def check_shuttle_seats(day: str, time: str, seats: int = 1) -> str:
+    """셔틀 좌석 예약 전에 해당 운행(날짜·출발 시간)에 남은 좌석이 있는지 확인합니다.
+    예: day='8/3' 또는 '화요일', time='09:00', seats=2"""
+    key, err = _trip_key(day, time)
+    if not key:
+        return err
+    left = _remaining(key, _load_bookings())
+    if left >= seats:
+        return f"{key} 셔틀 {seats}석 예약 가능 (잔여 {left}석)"
+    return f"죄송합니다. {key} 셔틀은 좌석이 부족합니다 (잔여 {left}석)"
+
+
+@tool
+def reserve_shuttle_seat(day: str, time: str, seats: int, name: str) -> str:
+    """셔틀 좌석을 예약합니다. 이름·날짜·출발 시간·인원이 모두 확인된 뒤에만 호출하세요.
+    예: day='8/3', time='09:00', seats=2, name='김은혜'"""
+    cfg = event_info()["shuttle_booking"]
+    if not name or not name.strip():
+        return "예약자 이름이 필요합니다."
+    if not 1 <= int(seats) <= cfg["max_seats_per_booking"]:
+        return f"한 번에 1~{cfg['max_seats_per_booking']}석까지 예약할 수 있습니다."
+    key, err = _trip_key(day, time)
+    if not key:
+        return err
+    db = _load_bookings()
+    left = _remaining(key, db)
+    if left < int(seats):
+        return f"죄송합니다. {key} 셔틀은 예약이 마감되었습니다 (잔여 {left}석)"
+    d, t = key.split()
+    res_id = f"S-{d.replace('/', '')}{t.replace(':', '')}-{len(db) + 1:03d}"
+    db[res_id] = {"trip": key, "seats": int(seats), "name": name.strip()}
+    _save_bookings(db)
+    logger.info("셔틀 예약(모의): %s %s", res_id, key)
+    return f"예약 확정(모의): {res_id} ({key} 출발, {int(seats)}석, {name.strip()}님) · 탑승: {event_info()['shuttle']['stops']}"
+
+
+@tool
+def cancel_shuttle_reservation(reservation_id: str) -> str:
+    """셔틀 좌석 예약을 예약번호(예: S-830900-001)로 취소합니다."""
+    db = _load_bookings()
+    rid = reservation_id.strip().upper()
+    if rid in db:
+        b = db.pop(rid)
+        _save_bookings(db)
+        return f"예약 {rid} ({b['trip']}, {b['seats']}석)이 취소되었습니다."
+    return f"예약번호 {rid}를 찾을 수 없습니다."
+
+
+BOOKING_TOOLS = [check_shuttle_seats, reserve_shuttle_seat, cancel_shuttle_reservation]
+ALL_TOOLS = ALL_TOOLS + BOOKING_TOOLS

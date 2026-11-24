@@ -46,7 +46,9 @@ def main():
         details.append(f"### #{l['id']} {l['message']}\n```\n{r['reply']}\n```")
     lines += ["", f"**요약**: 수신 {len(logs)}건 · 답장 {counts['replied']}건(이 중 사무실 안내가 아닌 답변 {counts['answered']}건) · "
               f"건너뜀 {counts['skipped']}건 · 담당자 알림 {counts['escalated']}건", "", "## 실제 답장 문구", ""] + details
-    out = ROOT / "docs" / "results" / ("eval_" + ("offline" if "오프라인" in mode else "llm") + ".md")
+    # --tag graph 처럼 주면 eval_llm_graph.md 로 따로 저장 (이전 결과를 덮어쓰지 않고 회귀 비교)
+    tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else ""
+    out = ROOT / "docs" / "results" / ("eval_" + ("offline" if "오프라인" in mode else "llm") + (f"_{tag}" if tag else "") + ".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines[:45]))

@@ -64,6 +64,9 @@ class InquiryAnswer(BaseModel):
     reply: str = Field(description="첫 줄·맺음말까지 붙인 실제 발송 문구")
     sources: List[str] = Field(default_factory=list, description="근거로 쓴 지식베이스 조각(앞부분)")
     tools_used: List[str] = Field(default_factory=list)
+    first_reply: bool = Field(default=False, description="첫 인사를 붙인 답장인지 (다국어 템플릿을 다시 입힐 때 사용)")
+    closing: bool = Field(default=False, description="마무리 인사 답장인지")
+    path: str = Field(default="", description="답을 만든 경로: llm / rules / rules(fallback) / default")
 
 
 # ---------- 13장: Supervisor 작업 계획 ----------

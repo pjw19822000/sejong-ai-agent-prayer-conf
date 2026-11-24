@@ -7,15 +7,14 @@
 
 13장 Agent13 의 Orchestrator / Supervisor(TaskPlan) 구조를 따랐고,
 LLM 이 없으면 키워드 기반 계획으로 내려갑니다 (같은 TaskPlan 스키마).
-※ 12~13주차 남은 강의 내용(예: 병렬 실행, 고급 Supervisor)은 이 파일의 plan()/run() 만 바꾸면
-   나머지 에이전트를 건드리지 않고 반영할 수 있게 나눠 두었습니다.
+※ 12~13주차 반영: 1) 의 흐름은 graph.py 의 LangGraph StateGraph(조건부 분기·재시도·폴백·다국어)로 옮겼고,
+   2) 는 13장 Supervisor(계획→순차 실행→요약) 구조를 유지합니다.
 """
 
 from __future__ import annotations
 
 import logging
-import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List, Optional
 
 from langchain_core.output_parsers import PydanticOutputParser
@@ -28,10 +27,9 @@ from .agents.promo import PromoAgent
 from .agents.reminder import ReminderAgent
 from .agents.report import ReportAgent
 from .config import setup_logging
-from .guard import check_message
+from .graph import build_inquiry_graph, run_inquiry_graph
 from .llm import get_llm
-from .memory import ConversationStore, sender_key
-from .outbox import queue_message
+from .memory import ConversationStore
 from .schemas import AgentRequest, AgentResponse, Task, TaskPlan
 
 logger = logging.getLogger("prayer_agent.orchestrator")
@@ -78,62 +76,22 @@ class Orchestrator:
         self.store = ConversationStore()
         self.registry = build_registry(self.store)
         self.parser = PydanticOutputParser(pydantic_object=TaskPlan)
+        # 13주차 2교시: 문의 자동응대 흐름을 LangGraph 그래프로 컴파일해 둡니다 (한 번만).
+        self.graph = build_inquiry_graph(self)
 
     # ------------------------------------------------------------------
     # 1) 들어온 문의 자동 응대
     # ------------------------------------------------------------------
     def handle_incoming(self, channel: str, sender: str, message: str, now: Optional[datetime] = None,
                         blocked: bool = False, paused: bool = False) -> Dict:
-        """문의 한 건을 처리하고 단계별 기록(trace)을 돌려줍니다. UI 는 이 trace 를 그대로 보여 줍니다."""
-        now = now or datetime.now()
-        # 발신자 번호는 바로 해시로 바꿔 쓰고, 원래 번호는 어디에도 저장하지 않습니다.
-        key = sender_key(channel, sender)
-        trace: List[Dict] = []
-        start = time.perf_counter()
-        logger.info("수신 [%s] %s: %s", channel, key, message[:40])
+        """문의 한 건을 처리하고 단계별 기록(trace)을 돌려줍니다. UI 는 이 trace 를 그대로 보여 줍니다.
 
-        # 1단계: 규칙 필터 (LLM 호출 전)
-        g = check_message(message, blocked=blocked, paused=paused)
-        trace.append({"step": "1. 필터", "result": "통과" if g.allowed else f"건너뜀 - {g.skip_reason}"})
-        if not g.allowed:
-            return {"status": "skipped", "reason": g.skip_reason, "trace": trace, "reply": None}
-
-        # 2단계: 분류
-        cls = self.registry.get("classifier").classify(message)
-        trace.append({"step": "2. 분류", "result": cls.model_dump()})
-        # 최근 24시간 안에 우리가 답한 적이 있는지 → 마무리 인사에 답할지 판단하는 기준
-        recent = self.store.replied_within(key, timedelta(hours=24), now)
-        if not cls.is_relevant and not (cls.is_closing and recent):
-            trace.append({"step": "3. 응대", "result": "행사와 무관한 메시지라 답장하지 않음"})
-            return {"status": "skipped", "reason": "행사무관", "trace": trace, "reply": None}
-        if cls.is_closing and not recent:
-            # 우리가 답한 적 없는 사람의 '감사합니다'는 다른 대화의 인사일 수 있어 답하지 않습니다 (v0 규칙과 동일).
-            trace.append({"step": "3. 응대", "result": "최근 24시간 대화가 없는 인사라 답장하지 않음"})
-            return {"status": "skipped", "reason": "이력 없는 인사", "trace": trace, "reply": None}
-
-        # 3단계: 응대 (마무리 인사는 최근 24시간 안에 답장한 대화일 때만 마무리 문구로)
-        answer = self.registry.get("inquiry").respond(message, key, now, closing=cls.is_closing and recent,
-                                                      upset=cls.sentiment == "부정")
-        trace.append({"step": "3. 응대", "result": {"answered": answer.answered, "tools": answer.tools_used,
-                                                     "sources": answer.sources}})
-
-        # 4단계: 담당자 알림 (긴급·불만·미답변) - 사람에게 넘길 일을 놓치지 않도록
-        if cls.needs_human or not answer.answered:
-            # 알림 사유 우선순위: 긴급 > 불만 > 미답변 > 기타 담당자 확인
-            why = "긴급" if cls.urgency == "높음" else ("불만" if cls.sentiment == "부정" else
-                                                     ("미답변" if not answer.answered else "담당자 확인"))
-            queue_message("담당자(운영팀)", "admin", f"[{why}] {key} ({channel}) : {message}", kind="staff_alert",
-                          meta={"category": cls.category})
-            trace.append({"step": "4. 담당자 알림", "result": f"{why} → 운영팀 알림(모의)"})
-        else:
-            trace.append({"step": "4. 담당자 알림", "result": "필요 없음"})
-
-        # 5단계: 발송함 (실제 발송은 기존 MacroDroid 파이프라인 담당)
-        queue_message(key, channel, answer.reply, kind="auto_reply", meta={"category": cls.category})
-        trace.append({"step": "5. 발송", "result": "발송함에 기록(모의) - 실제 발송은 MacroDroid 파이프라인"})
-        logger.info("처리 완료 %.2f초", time.perf_counter() - start)
-        return {"status": "replied", "reply": answer.reply, "classification": cls.model_dump(),
-                "answer": answer.model_dump(), "trace": trace}
+        13주차 2교시부터는 if 문 대신 LangGraph StateGraph(graph.py)로 실행합니다:
+        필터 → 언어 감지 → 분류 → 응대(재시도·폴백) → 품질 검사 → 다국어 응답 → 담당자 알림 → 발송함
+        """
+        # 발신자 번호는 그래프 안에서 바로 해시로 바꿔 쓰고, 원래 번호는 어디에도 저장하지 않습니다.
+        logger.info("수신 [%s] %s", channel, message[:40])
+        return run_inquiry_graph(self.graph, self, channel, sender, message, now=now, blocked=blocked, paused=paused)
 
     # ------------------------------------------------------------------
     # 2) 운영자 명령 처리 (Supervisor)

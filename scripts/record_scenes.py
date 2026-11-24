@@ -1,13 +1,13 @@
 """시연 영상용 '장면별 화면 녹화'를 자동으로 만드는 스크립트 (Playwright 비디오 녹화).
 
-사람이 화면을 직접 녹화하지 않아도 되도록, 대본(docs/narration.md)의 12개 장면을
+사람이 화면을 직접 녹화하지 않아도 되도록, 대본(docs/narration.md)의 장면(현재 15개)을
 각각 하나의 영상 파일(docs/video/scenes/sceneNN.mp4)로 만듭니다.
-나중에 scripts/build_video.py 가 장면별 내레이션 mp3(s01~s12) 길이에 맞춰 이 영상들을 늘이고 이어 붙입니다.
+나중에 scripts/build_video.py 가 장면별 내레이션 mp3(s01~s15) 길이에 맞춰 이 영상들을 늘이고 이어 붙입니다.
 
-- 앱 장면(4~10): `streamlit run src/app.py --server.port 8601` 을 먼저 띄운 뒤 실제로 클릭·입력하며 녹화
+- 앱 장면(4~13, 이 중 8~10 은 12~13주차 '💬 대화형 상담' 탭): `streamlit run src/app.py --server.port 8601` 을 먼저 띄운 뒤 실제로 클릭·입력하며 녹화
   (LLM 모드면 Claude 를 실제로 호출하므로 장면 하나에 몇 번씩 API 가 불립니다)
-- 문서 장면(1~3, 12): 개발 문서 PDF 쪽·다이어그램 이미지를 천천히 확대/스크롤하는 화면을 녹화
-- 터미널 장면(11): 실제 pytest 출력을 터미널 모양 HTML 에 타이핑 효과로 재생해 녹화
+- 문서 장면(1~3, 15): 개발 문서 PDF 쪽·다이어그램 이미지를 천천히 확대/스크롤하는 화면을 녹화
+- 터미널 장면(14): 실제 pytest 출력을 터미널 모양 HTML 에 타이핑 효과로 재생해 녹화
 
 사용법:
     python scripts/record_scenes.py            # 전체 장면
@@ -15,6 +15,7 @@
 """
 
 import html
+import re
 import logging
 import shutil
 import subprocess
@@ -297,7 +298,7 @@ def s07(page):
     ask(page, "[광고] 여름 특가 숙박 50% 할인", pick=True, read=4)
 
 
-def s08(page):
+def s11(page):
     open_app(page, date="2027-07-26")
     click(page, page.get_by_role("tab", name="🧭 운영자 명령"))
     wait_idle(page, 0.8)
@@ -312,7 +313,7 @@ def s08(page):
     time.sleep(3)
 
 
-def s09(page):
+def s12(page):
     open_app(page, date="2027-07-26")
     click(page, page.get_by_role("tab", name="📊 운영 리포트"))
     wait_idle(page, 0.8)
@@ -329,7 +330,7 @@ def s09(page):
         time.sleep(2)
 
 
-def s10(page):
+def s13(page):
     open_app(page, date="2027-08-01")
     click(page, page.get_by_role("tab", name="⏰ 리마인더"))
     wait_idle(page, 0.8)
@@ -347,6 +348,51 @@ def s10(page):
     time.sleep(4)
 
 
+# ---------------- 12~13주차 새 장면 (대화형 상담 탭) ----------------
+def chat_say(page, text, read=5.0):
+    """'💬 대화형 상담' 탭의 채팅 입력칸에 참석자 메시지를 치고 답장이 나올 때까지 기다립니다."""
+    box = page.get_by_placeholder("참석자 메시지를 입력하세요")
+    slow_type(page, box, text, 70)
+    box.press("Enter")
+    wait_idle(page, 2, timeout=180000)
+    page.mouse.move(W * 0.6, H * 0.55, steps=15)
+    scroll(page, 1500, steps=30)  # 마지막 답장과 'LangGraph 처리 단계'가 보이게 아래로
+    time.sleep(read)
+
+
+def open_chat(page, reset=False):
+    open_app(page, reset=reset)
+    click(page, page.get_by_role("tab", name="💬 대화형 상담"))
+    wait_idle(page, 0.8)
+
+
+def s08(page):
+    # 12주차 2교시 Function Calling: 이름이 빠지면 되묻고 → 좌석 확인 → 예약 도구 → 예약번호
+    open_chat(page, reset=True)
+    chat_say(page, "8월 3일 아침 9시 셔틀 2자리 예약하고 싶어요", read=4)
+    chat_say(page, "김은혜입니다", read=6)
+    click(page, page.get_by_text("셔틀 좌석 예약 DB (모의) 보기"))
+    time.sleep(1)
+    scroll(page, 800, steps=20)
+    time.sleep(4)
+
+
+def s09(page):
+    # 12주차 3교시 다국어: 언어 감지 → 한국어로 RAG·도구 → 문화 맞춤 번역(용어집)
+    open_chat(page)
+    chat_say(page, "How much is a 2-person room at the external lodging?", read=6)
+    chat_say(page, "8月3日の朝、シャトルバスは何時に出発しますか？", read=7)
+
+
+def s10(page):
+    # 13주차 3교시 에러 처리: 사이드바에서 '응대 에이전트 LLM 오류'를 켜고 같은 질문 → 재시도 2회 → 규칙 모드 폴백
+    open_chat(page)
+    click(page, page.get_by_text("응대 에이전트 LLM 오류"))
+    wait_idle(page, 1)
+    time.sleep(1.5)
+    chat_say(page, "외부숙소 4인실 4명이면 얼마예요?", read=8)
+
+
 # ---------------- 문서·터미널 장면 ----------------
 def s01(page):
     image_page(page, crop_png(pdf_page_png(1), 0.0, 0.45), "AI에이전트서비스개발 개인 프로젝트", hold=9, zoom=1.08)
@@ -360,7 +406,7 @@ def s03(page):
     image_page(page, ROOT / "docs" / "images" / "diagram_architecture.png", "전체 구조", hold=12, zoom=1.2)
 
 
-def s11(page):
+def s14(page):
     # 화면에 보이는 테스트 결과는 녹화 직전에 실제로 실행한 출력입니다 (오프라인 모드로 실행).
     res = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests"], cwd=ROOT, capture_output=True, text=True,
                          env={**__import__("os").environ, "LLM_PROVIDER": "offline"})
@@ -368,13 +414,15 @@ def s11(page):
     image_page(page, pdf_page_png(find_pdf_page("8. 트러블슈팅") + 1), "트러블슈팅 기록 (개발 문서 8장)", hold=6, zoom=1.1)
 
 
-def s12(page):
+def s15(page):
     # 같은 32건을 오프라인·Claude 로 돌린 비교표(7.9) → 회고(10장) 순서로 보여 줍니다.
-    image_page(page, pdf_page_png(find_pdf_page("7.9 예시")), "같은 32건: 규칙 모드 vs Claude", hold=9, zoom=1.15)
+    image_page(page, pdf_page_png(find_pdf_page("7.9 예시")), "같은 32건: 규칙 모드 vs Claude", hold=7, zoom=1.15)
+    image_page(page, pdf_page_png(find_pdf_page("7.16 LangGraph")), "LangGraph 전환 뒤 회귀 확인 (7.16)", hold=6, zoom=1.1)
     image_page(page, pdf_page_png(find_pdf_page("10. 회고")), "회고와 다음 목표 (개발 문서 10장)", hold=7, zoom=1.1)
 
 
-SCENES = {1: s01, 2: s02, 3: s03, 4: s04, 5: s05, 6: s06, 7: s07, 8: s08, 9: s09, 10: s10, 11: s11, 12: s12}
+# 장면 번호 = 함수 이름(sNN). 다음 주 장면은 함수 sNN 하나만 추가하면 자동으로 잡힙니다.
+SCENES = {int(k[1:]): f for k, f in sorted(globals().items()) if re.fullmatch(r"s\d\d", k) and callable(f)}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
