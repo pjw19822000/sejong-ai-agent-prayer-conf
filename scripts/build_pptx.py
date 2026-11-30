@@ -94,7 +94,7 @@ function qr(s, path, x, y, label) {
   s.addText("기도 컨퍼런스 운영 에이전트", { x: 1.0, y: 1.95, w: 11, h: 1.0, fontFace: FB, fontSize: 44, bold: true, color: INK, margin: 0 });
   s.addText("참석자 문자·카톡 문의를 분류 → 근거 검색 → 답장 → 담당자 알림까지, 장애에도 멈추지 않는 멀티 에이전트",
     { x: 1.0, y: 3.0, w: 11, h: 0.8, fontFace: F, fontSize: 18, color: MUTED, margin: 0 });
-  s.addText("[학과]  ·  [학번]  ·  [이름]", { x: 1.0, y: 5.2, w: 8, h: 0.4, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  s.addText("AI실무활용학과  ·  24932001  ·  박정원", { x: 1.0, y: 5.2, w: 8, h: 0.4, fontFace: F, fontSize: 16, color: INK, margin: 0 });
   s.addText("지도: 서영진 교수  ·  세종사이버대학교", { x: 1.0, y: 5.65, w: 8, h: 0.4, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
   n += 1;
 }
