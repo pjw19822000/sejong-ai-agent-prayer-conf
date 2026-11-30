@@ -52,6 +52,19 @@ SYSTEM_PROMPT = f"""당신은 '2027 기도 컨퍼런스' 문의 응대 에이전
 STRIP_PATTERNS = [r"^안녕하세요[^\n]*\n?", r"더 궁금하신[^\n]*", r"감사합니다\.?\s*$", r"(?<![-*])\*\*(?![-*])"]
 
 
+# 14주차 시연 준비 중 발견: Claude 답장에서 '외부숙소'가 '外부숙소'처럼 한 글자만 한자로 나오는 일이 반복됨
+# (예시 32건 결과·12~13주차 결과에서 같은 위치에 3번). 한글 단어에 붙은 한자 한 글자는 읽는 음으로 바꾸고,
+# 그래도 남은 한자는 그래프의 품질 검사가 잡아 규칙 모드로 대체합니다 (트러블슈팅 #20).
+HANJA_READING = {"外": "외", "內": "내", "部": "부", "宿": "숙", "所": "소", "室": "실", "人": "인", "名": "명",
+                 "日": "일", "時": "시", "分": "분", "金": "금", "原": "원"}
+HAN = r"[\u4e00-\u9fff]"
+
+
+def fix_hanja(text: str) -> str:
+    """한글 사이에 섞인 한자 한 글자를 한글 음으로 바꿉니다. 사전에 없는 글자는 그대로 둡니다."""
+    return re.sub(rf"{HAN}(?=[가-힣])|(?<=[가-힣]){HAN}", lambda m: HANJA_READING.get(m.group(0), m.group(0)), text)
+
+
 class InquiryAgent(BaseAgent):
     """문의 응대 에이전트."""
 
@@ -82,7 +95,7 @@ class InquiryAgent(BaseAgent):
         """모델이 규칙을 어기고 붙인 인사·맺음말·굵게 표시를 지웁니다 (v0 의 안전장치와 같은 역할)."""
         for p in STRIP_PATTERNS:
             text = re.sub(p, "", text.strip(), flags=re.M)
-        return text.strip()
+        return fix_hanja(text.strip())
 
     # ---------- 오프라인 경로 ----------
     def _offline_tools(self, message: str, today: date) -> Tuple[List[str], List[str]]:

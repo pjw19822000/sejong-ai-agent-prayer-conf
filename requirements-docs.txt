@@ -1,0 +1,6 @@
+# 개발 문서 PDF·시연 영상을 다시 만들 때만 필요합니다 (앱 실행·테스트에는 필요 없음)
+# 그 밖에 시스템 도구: ffmpeg, google-chrome, mermaid-cli(mmdc, 선택)
+-r requirements.txt
+markdown>=3.5
+playwright>=1.45
+python-pptx>=1.0

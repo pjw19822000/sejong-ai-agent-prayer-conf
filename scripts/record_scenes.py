@@ -298,7 +298,8 @@ def s07(page):
     ask(page, "[광고] 여름 특가 숙박 50% 할인", pick=True, read=4)
 
 
-def s11(page):
+def s10(page):
+    # 14주차 1교시: 계획 수립 중 → 실행 중 → 완료(처리 시간) 상태 표시, 그리고 처리할 수 없는 요청 안내
     open_app(page, date="2027-07-26")
     click(page, page.get_by_role("tab", name="🧭 운영자 명령"))
     wait_idle(page, 0.8)
@@ -311,9 +312,16 @@ def s11(page):
     time.sleep(4)
     scroll(page, 500, steps=50)
     time.sleep(3)
+    chat = page.get_by_placeholder("무엇을 도와드릴까요?")
+    slow_type(page, chat, "제주도 비행기 표 예매해줘", 80)
+    chat.press("Enter")
+    wait_idle(page, 3, timeout=180000)
+    page.mouse.move(W * 0.6, H * 0.6, steps=15)
+    scroll(page, 3000, steps=40)
+    time.sleep(5)
 
 
-def s12(page):
+def s11(page):
     open_app(page, date="2027-07-26")
     click(page, page.get_by_role("tab", name="📊 운영 리포트"))
     wait_idle(page, 0.8)
@@ -330,7 +338,7 @@ def s12(page):
         time.sleep(2)
 
 
-def s13(page):
+def s12(page):
     open_app(page, date="2027-08-01")
     click(page, page.get_by_role("tab", name="⏰ 리마인더"))
     wait_idle(page, 0.8)
@@ -384,13 +392,33 @@ def s09(page):
     chat_say(page, "8月3日の朝、シャトルバスは何時に出発しますか？", read=7)
 
 
-def s10(page):
-    # 13주차 3교시 에러 처리: 사이드바에서 '응대 에이전트 LLM 오류'를 켜고 같은 질문 → 재시도 2회 → 규칙 모드 폴백
-    open_chat(page)
-    click(page, page.get_by_text("응대 에이전트 LLM 오류"))
+def show_recovery(page, read=8.0):
+    """마지막 답장의 실패-극복 패널(빨강 → 노랑 → 초록 + 로그)이 화면 가운데 오도록 스크롤합니다."""
+    err = page.locator('[data-testid="stAlertContentError"]').last
+    if err.count():
+        err.evaluate("e => e.scrollIntoView({behavior: 'smooth', block: 'start'})")
+        time.sleep(0.8)
+        scroll(page, -300, steps=15)  # 답장 끝부분(경로·처리 시간)도 함께 보이게 조금 위로
+    time.sleep(read)
+
+
+def s13(page):
+    # 실패-극복 하이라이트 (13주차 3교시 기능 + 14주차 1교시 연출):
+    # ① '1번만 실패' → 1회차 오류(빨강) → 재시도 성공(노랑→초록) + 로그
+    # ② '계속 실패' → 2회 실패 → 규칙 모드 폴백으로도 정확한 답
+    open_chat(page, reset=True)
+    click(page, page.get_by_text("1번만 실패", exact=True))
     wait_idle(page, 1)
     time.sleep(1.5)
-    chat_say(page, "외부숙소 4인실 4명이면 얼마예요?", read=8)
+    chat_say(page, "외부숙소 4인실 4명이면 얼마예요?", read=1)
+    show_recovery(page, read=9)
+    page.mouse.wheel(0, -5000)
+    time.sleep(0.4)
+    click(page, page.get_by_text("계속 실패", exact=True))
+    wait_idle(page, 1)
+    time.sleep(1)
+    chat_say(page, "외부숙소 2인실 2명이면 얼마예요?", read=1)
+    show_recovery(page, read=9)
 
 
 # ---------------- 문서·터미널 장면 ----------------
@@ -418,7 +446,9 @@ def s15(page):
     # 같은 32건을 오프라인·Claude 로 돌린 비교표(7.9) → 회고(10장) 순서로 보여 줍니다.
     image_page(page, pdf_page_png(find_pdf_page("7.9 예시")), "같은 32건: 규칙 모드 vs Claude", hold=7, zoom=1.15)
     image_page(page, pdf_page_png(find_pdf_page("7.16 LangGraph")), "LangGraph 전환 뒤 회귀 확인 (7.16)", hold=6, zoom=1.1)
-    image_page(page, pdf_page_png(find_pdf_page("10. 회고")), "회고와 다음 목표 (개발 문서 10장)", hold=7, zoom=1.1)
+    image_page(page, pdf_page_png(find_pdf_page("10. 회고")), "회고와 다음 목표 (개발 문서 10장)", hold=6, zoom=1.1)
+    # 14주차 1교시: 마무리에 향후 계획과 GitHub 안내 (주소가 생기면 make_qr.py → make_outro_card.py 후 다시 녹화)
+    image_page(page, ROOT / "docs" / "images" / "card_outro.png", "향후 계획 · GitHub", hold=7, zoom=1.04)
 
 
 # 장면 번호 = 함수 이름(sNN). 다음 주 장면은 함수 sNN 하나만 추가하면 자동으로 잡힙니다.

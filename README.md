@@ -1,88 +1,92 @@
-# 🙏 기도 컨퍼런스 운영 에이전트 (Prayer Conference Ops Agent)
+# 🙏 기도 컨퍼런스 운영 에이전트
 
-> 세종사이버대학교 AI에이전트서비스개발(서영진 교수) 개인 프로젝트
-> 운영 중인 **규칙·템플릿 자동응답(v0)** 을 수업에서 배운 **멀티 에이전트 구조**로 발전시킨 프로젝트입니다.
+> **참석자 문자·카톡 문의를 분류 → 근거 검색 → 답장 → 담당자 알림까지 자동으로.**
+> Claude 실측: 예시 문의 32건 중 답장 대상 27건 모두 답장(근거 있는 답변 24건), 1건 평균 4.7초 · 긴급·불만 12건은 운영팀에 자동 알림
 
-| 항목 | 내용 |
-|---|---|
-| 한 줄 소개 | 문자·카톡 문의를 **분류 → 근거 검색(RAG) → 도구 조회 → 답장** 하고, 운영자를 위해 **리포트·리마인더·홍보 문구**까지 만드는 에이전트 팀 |
-| 수업 연결 | 4주차(Pydantic 구조화·PDF 리포트), 5~6주차(콘텐츠·TTS), 10~11주차(업무 비서·조건부 알림), 12장(RAG + 도구 호출), 13장(레지스트리·오케스트레이터·Supervisor·Streamlit), **12~13주차 추가 강의**(LangGraph 워크플로우·함수 호출 예약·다국어 문화 번역·장애 대응 폴백) |
-| LLM | **Anthropic Claude `claude-sonnet-5-5`** 로 실제 실행·평가 (OpenAI `gpt-4o-mini`·Google Gemini 도 선택 가능), **키가 없으면 규칙 기반 오프라인 모드**로 동작 |
-| 개발 문서 | [`docs/dev-doc.md`](docs/dev-doc.md) · PDF: [`docs/dev-doc.pdf`](docs/dev-doc.pdf) |
-| 시연 대본 | [`docs/demo-script.md`](docs/demo-script.md) · 내레이션 원고 [`docs/narration.md`](docs/narration.md) · 장면 녹화 `docs/video/scenes/` |
-| 실제 결과 | [`docs/results/eval_llm.md`](docs/results/eval_llm.md)(Claude 32건) · [`eval_offline.md`](docs/results/eval_offline.md) · [`agents_llm.md`](docs/results/agents_llm.md) · 12~13주차: [`week12_13_llm.md`](docs/results/week12_13_llm.md) · [`eval_llm_graph.md`](docs/results/eval_llm_graph.md) |
+![시연 GIF](docs/demo.gif)
 
-⚠️ **모든 문의·참석자는 예시(가상) 데이터**입니다. 이 프로젝트는 **실제 문자·카카오톡을 보내지 않고** `outputs/outbox.jsonl`(모의 발송함)에만 기록합니다. 실제 발송은 기존 운영 시스템(MacroDroid 파이프라인)이 담당한다는 전제입니다.
+🎬 시연 영상: _(YouTube 링크 — 업로드 후 추가)_ · 📄 [개발 문서 PDF](docs/dev-doc.pdf) · 📊 [발표 PPT](docs/presentation.pptx) · 📝 [기술 블로그 초안](docs/blog/langgraph-retry-fallback.md)
 
-## 1. 빠른 실행
+세종사이버대학교 AI에이전트서비스개발(서영진 교수) 개인 프로젝트 · 데이터는 모두 예시(가상)이고 발송은 모의 발송함에만 기록됩니다.
 
-```bash
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env                                  # 키가 없으면 그대로 두면 오프라인 모드
-streamlit run src/app.py                              # http://localhost:8501
-```
+## 🤔 왜 만들었나요? (문제)
 
-- 테스트: `python -m pytest -q tests` (항상 오프라인 모드, API 비용 없음)
-- 예시 문의 32건 일괄 처리 결과표: `python scripts/run_demo.py` → `docs/results/eval_*.md`
-- 다른 에이전트 1회씩 실행: `python scripts/run_llm_agents.py` → `docs/results/agents_*.md`
-- 12~13주차 기능(셔틀 예약·다국어·폴백·LangGraph 회귀) 실측: `python scripts/run_week12_13_eval.py` → `docs/results/week12_13_*.md`
-- 시연 영상: `python scripts/record_scenes.py`(장면 녹화) → `python scripts/build_video.py --preview`(목소리 없는 자막 미리보기) → 녹음 `s01.mp3`~`s12.mp3` 를 `docs/video/audio/` 에 넣고 `python scripts/build_video.py` → `docs/video/out/final.mp4`
-- 지식베이스 다시 가져오기(원본은 읽기만): `python scripts/sync_kb.py <원본 knowledge.md>`
-- QR 코드: `python scripts/make_qr.py --github <저장소 주소> --video <영상 주소>` → `python scripts/build_pdf.py`
+교회 기도 컨퍼런스 신청 기간에는 숙소·셔틀·환불 같은 비슷한 문의가 휴대폰으로 계속 들어옵니다.
+이미 쓰고 있던 **규칙·템플릿 자동응답(v0)** 은 정해진 형식으로 답만 할 뿐, ① 급한 문의·불만을 골라내지 못하고
+② 모르는 질문에도 엉뚱한 답을 보낼 위험이 있으며 ③ 리마인더·리포트 같은 "먼저 할 일"은 여전히 사람이 챙겨야 했습니다.
 
-### LLM 모드 바꾸기 (`.env`)
-```
-LLM_PROVIDER=anthropic  # auto / anthropic / openai / gemini / offline
-ANTHROPIC_API_KEY=...   # 이 프로젝트의 실제 실행 모델 (ANTHROPIC_MODEL=claude-sonnet-5-5)
-OPENAI_API_KEY=sk-...  # 수업 실습과 같은 gpt-4o-mini
-GOOGLE_API_KEY=...     # Gemini 를 쓸 때
-```
+## ✨ 핵심 기능
 
-## 2. 폴더 구조
+- **문의 자동응대** — 지식베이스 RAG + 요금·셔틀 계산 도구 호출, 근거가 없으면 추측하지 않고 사무실 안내
+- **분류·긴급도·감정 판단** — 긴급/불만/미답변이면 운영팀에 알림 (구조화 출력)
+- **셔틀 좌석 예약(함수 호출)** — 빠진 정보는 되묻고, 좌석 확인 → 예약 → 예약번호 (지어낸 번호는 품질 검사가 차단)
+- **다국어 상담** — 언어 감지 → 한국어로 검색 → 용어집을 지킨 번역 (영·일·중·베트남어)
+- **장애에도 멈추지 않음** — LLM 오류 시 재시도 → 규칙 모드 폴백, 화면에 오류 → 재시도 → 복구 과정과 로그 표시
+- **운영자 명령(Supervisor)** — "리포트 만들고 리마인더도 보내줘" → 계획 → 에이전트 순차 실행, 못 하는 요청은 분명히 거절
+- **운영 리포트(PDF)·맞춤 리마인더·홍보 문구(TTS)**
 
-```
-src/
-  app.py                     Streamlit 시연 화면 (7개 탭: 대화형 상담 포함, 장애 시뮬레이션 토글)
-  prayer_agent/
-    config.py                .env 설정, 로깅 (logs/agent.log)
-    llm.py                   LLM·임베딩 팩토리 (Claude / OpenAI / Gemini / 오프라인)
-    schemas.py               Pydantic 스키마 (AgentRequest/Response, 분류, TaskPlan, 리포트, 참석자)
-    knowledge.py             지식베이스 청킹, FAISS 벡터 검색 / BM25 키워드 검색
-    tools.py                 @tool 도구 (행사 개요·셔틀·숙소 요금·연락처·D-day·지식 검색 + 셔틀 좌석 조회·예약·취소)
-    guard.py                 광고·인증번호·자기응답(루프) 필터
-    memory.py                발신자별 24시간 대화 기록 (발신자 해시)
-    outbox.py                모의 발송함
-    orchestrator.py          문의 파이프라인 + Supervisor(계획→실행→요약)
-    graph.py                 LangGraph StateGraph 워크플로우 (필터→언어 감지→분류→응대→알림→발송, 조건부 분기)
-    multilang.py             언어 감지, 다국어 문화 번역 + 용어집 점검 (영·일·중·베트남어)
-    resilience.py            재시도·폴백 (LLM 오류 시 규칙 모드로 대체)
-    agents/
-      base.py                BaseAgent, AgentRegistry (13장)
-      classifier.py          문의 분류·긴급도·감정 (구조화 출력)
-      inquiry.py             문의 응대 (RAG + Tool Calling + v0 템플릿, 여러 턴 예약 이어 받기)
-      report.py              운영 리포트 (통계·FAQ 제안·PDF)
-      reminder.py            참석자 맞춤 조건부 리마인더
-      promo.py               홍보 문구 + gTTS 음성
-data/                        knowledge.md(개인정보 가린 사본), event_info.json, 예시 문의·참석자
-docs/                        개발 문서(md/pdf), 시연 대본, 다이어그램, 스크린샷, 결과표
-scripts/                     sync_kb, run_demo, run_llm_agents, run_week12_13_eval, capture_screens, record_scenes,
-                             make_guide_audio, build_video, make_qr, build_pdf
-tests/                       pytest 회귀 테스트 30개 (기존 15 + 12~13주차 15)
-```
-
-## 3. 구조 한눈에 보기
+## 🏗 아키텍처
 
 ```mermaid
 flowchart LR
-    MSG["문자/카톡 문의"] --> G["Guard"] --> O{{"Orchestrator"}}
-    OP["운영자 명령"] --> O
-    O --> C["Classifier"] & I["Inquiry (RAG+Tools)"] & RP["Report"] & RM["Reminder"] & P["Promo"]
-    I --> KB[("지식베이스")]
-    I & RM --> OB[["Outbox(모의)"]]
+    subgraph UI["화면 (Streamlit)"]
+        A["문의 자동응대 · 대화형 상담"]
+        B["운영자 명령"]
+    end
+    subgraph Core["에이전트 (LangGraph · Supervisor)"]
+        G["필터 → 언어 감지 → 분류"] --> R{"응대<br/>실패 시 재시도"}
+        R -- 성공 --> Q["품질 검사"]
+        R -- 2회 실패 --> F["규칙 모드 폴백"]
+        S["Supervisor 계획"] --> AG["리포트 · 리마인더 · 홍보"]
+    end
+    subgraph Data["데이터·외부"]
+        KB[("지식베이스 RAG")]
+        T["도구: 요금·셔틀·좌석 예약"]
+        LLM["Claude API"]
+        OB[["모의 발송함"]]
+    end
+    A --> G
+    B --> S
+    R --> KB & T & LLM
+    Q & F --> OB
+    AG --> OB
 ```
 
-## 4. 보안·개인정보
-- API 키는 `.env` 에만 두고 git 에 올리지 않습니다 (`.gitignore`).
-- 지식베이스 사본은 담당자 휴대폰 번호(끝 4자리만 남김)·이름·계좌를 가렸습니다.
-- 발신자 번호는 저장하지 않고 SHA-256 해시 앞 12자리 + 끝 4자리만 씁니다.
+LangGraph 그래프 전체(노드·조건부 분기): [`docs/images/diagram_langgraph_flow.png`](docs/images/diagram_langgraph_flow.png)
+
+## 🚀 설치 및 실행
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env        # ANTHROPIC_API_KEY 를 채우면 Claude 모드, 비워 두면 오프라인(규칙) 모드
+streamlit run src/app.py    # http://localhost:8501
+```
+
+- 테스트: `python -m pytest -q tests` (항상 오프라인 모드, API 비용 없음)
+- 결과표 재현·영상 만들기 등 자세한 실행 방법과 폴더 구조: [`docs/RUNNING.md`](docs/RUNNING.md)
+
+## 🧰 기술 스택
+
+| 영역 | 사용 기술 |
+|---|---|
+| LLM | Anthropic Claude (claude-sonnet-5-5) · OpenAI/Gemini 선택 · 키 없으면 규칙 모드 |
+| 에이전트 | LangGraph StateGraph · LangChain Tool Calling · Supervisor(TaskPlan) · Pydantic |
+| 검색 | FAISS 벡터 검색 / BM25 키워드 검색 |
+| 화면·문서 | Streamlit · ReportLab(PDF) · gTTS |
+| 검증 | pytest 회귀 테스트 · 예시 32건 일괄 비교 (오프라인 vs Claude) |
+
+## 📈 결과와 배운 점
+
+- 같은 32건을 LangGraph 전환 전후로 다시 돌려 규칙 모드 결과는 한 글자도 바뀌지 않음을 확인 (회귀 테스트)
+- 실패 사례: 일본어 답장에서 "목원대" 이름이 매번 다르게 번역 → 용어집 점검 추가 / 'Wi-Fi의 이'를 조사로 지워 검색 실패 → 토큰화 수정
+- 트러블슈팅 과정은 [기술 블로그 초안](docs/blog/langgraph-retry-fallback.md)과 [개발 문서 8장](docs/dev-doc.pdf)에 정리
+
+## 🔭 향후 계획
+
+1. 운영자가 승인한 메시지만 실제 문자·카톡 시스템으로 발송 (현재는 모의 발송함)
+2. 미답변 문의를 운영자가 확인하면 지식베이스에 바로 추가하는 화면
+3. 행사 당일 셔틀 위치·대기 인원 같은 실시간 정보 도구 연결
+
+## 🔒 보안·개인정보
+
+API 키는 `.env` 에만 두고 git 에 올리지 않습니다 · 지식베이스 사본은 연락처·계좌를 가렸습니다 · 발신자 번호는 해시 + 끝 4자리만 저장합니다.

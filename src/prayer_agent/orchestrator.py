@@ -125,6 +125,11 @@ class Orchestrator:
             prompt = PromptTemplate.from_template(
                 SUPERVISOR_TEMPLATE, partial_variables={"format_instructions": self.parser.get_format_instructions()})
             plan = (prompt | llm | self.parser).invoke({"query": query, "agents": agents})
+            # LLM 이 처음부터 작업을 비워 두었다면 '처리할 수 없는 요청'이라는 판단이므로 그대로 돌려줍니다.
+            # (14주차: 예전에는 이 경우도 키워드 계획으로 바꿔 문의 응대에 억지로 맡겼습니다 → 트러블슈팅 #19)
+            if not plan.tasks:
+                logger.info("Supervisor: 처리할 수 없는 요청으로 판단 — %s", plan.reasoning)
+                return plan
             # LLM 이 없는 에이전트 이름을 만들어 내는 경우를 걸러 냅니다 (트러블슈팅 #8).
             plan.tasks = [t for t in plan.tasks if self.registry.get(t.agent)]
             return plan if plan.tasks else self.plan_by_rules(query)
@@ -132,10 +137,11 @@ class Orchestrator:
             logger.warning("Supervisor 계획 실패 → 키워드 계획: %s", exc)
             return self.plan_by_rules(query)
 
-    def run(self, query: str, params: Optional[dict] = None) -> Dict:
-        """운영자 요청을 계획 → 순차 실행 → 요약까지 처리합니다."""
+    def run(self, query: str, params: Optional[dict] = None, plan: Optional[TaskPlan] = None) -> Dict:
+        """운영자 요청을 계획 → 순차 실행 → 요약까지 처리합니다.
+        plan 을 넘기면 계획을 다시 세우지 않습니다 (화면에서 '계획 수립 중 → 실행 중' 상태를 나눠 보여 줄 때 사용)."""
         params = params or {}
-        plan = self.plan(query)
+        plan = plan or self.plan(query)
         logger.info("계획: %s", [t.agent for t in plan.tasks])
         results: List[AgentResponse] = []
         context: dict = {}
@@ -148,5 +154,7 @@ class Orchestrator:
             results.append(res)
             context[t.agent] = res.data  # 다음 에이전트가 앞 결과를 참고할 수 있게 넘깁니다.
         ok = sum(r.status == "success" for r in results)
+        if not plan.tasks:
+            return {"plan": plan, "results": [], "summary": "처리할 수 없는 요청이라 실행한 작업이 없습니다. (판단 근거는 위 계획에 있습니다)"}
         summary = f"{len(results)}개 작업 중 {ok}개 완료: " + " / ".join(f"[{r.agent_name}] {r.message[:60]}" for r in results)
         return {"plan": plan, "results": results, "summary": summary}

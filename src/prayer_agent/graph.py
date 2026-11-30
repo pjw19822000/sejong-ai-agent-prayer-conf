@@ -155,6 +155,9 @@ def build_inquiry_graph(orch):
         # 2) 문자 길이: 너무 긴 답장은 문자로 읽기 어려움 (본문 600자 초과)
         if len(a.get("body", "")) > 600:
             issues.append("본문 600자 초과")
+        # 3) 한자 섞임: 한국어 본문(번역 전)에 한자가 남아 있으면 실패 (트러블슈팅 #20, '外부숙소')
+        if re.search(r"[\u4e00-\u9fff]", a.get("body", "")):
+            issues.append("한국어 답장에 한자 섞임")
         q = {"passed": not issues, "issues": issues}
         res = {"step": "3-2. 품질 검사", "result": "통과" if not issues else "실패 → 규칙 모드로 대체: " + ", ".join(issues)}
         return {"quality": q, "trace": s.get("trace", []) + [{"step": "3. 응대", "result": {

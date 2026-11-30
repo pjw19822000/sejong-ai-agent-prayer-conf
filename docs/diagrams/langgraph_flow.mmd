@@ -1,0 +1,42 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	guard("guard<br/>1. 필터")
+	detect_lang("detect_lang<br/>1-1. 언어 감지")
+	foreign_offline("foreign_offline<br/>외국어·오프라인 → 담당자")
+	classify("classify<br/>2. 분류")
+	respond("respond<br/>3. 응대 (실패 시 재시도)")
+	rule_fallback("rule_fallback<br/>3-1. 규칙 폴백")
+	quality("quality<br/>3-2. 품질 검사")
+	localize("localize<br/>3-3. 다국어 응답")
+	default_localized("default_localized<br/>3-4. 번역 폴백")
+	notify("notify<br/>4. 담당자 알림")
+	send("send<br/>5. 발송(모의)")
+	__end__([<p>__end__</p>]):::last
+	__start__ --> guard;
+	classify -. &nbsp;end&nbsp; .-> __end__;
+	classify -.-> respond;
+	default_localized --> notify;
+	detect_lang -.-> classify;
+	detect_lang -.-> foreign_offline;
+	foreign_offline --> notify;
+	guard -. &nbsp;end&nbsp; .-> __end__;
+	guard -.-> detect_lang;
+	localize -.-> default_localized;
+	localize -.-> notify;
+	notify --> send;
+	quality -.-> localize;
+	quality -.-> rule_fallback;
+	respond -.-> quality;
+	respond -.-> rule_fallback;
+	rule_fallback --> localize;
+	send --> __end__;
+	localize -.-> localize;
+	respond -.-> respond;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import sys
+import time as _time
 from datetime import date, datetime, time
 from pathlib import Path
 
@@ -68,6 +70,51 @@ def phone_bubble(text: str) -> str:
     return ("<div style='background:#fee500;border-radius:14px;padding:12px 14px;white-space:pre-wrap;"
             f"font-size:15px;line-height:1.55;max-width:460px;color:#222'>{safe}</div>")
 
+class _ListHandler(logging.Handler):
+    """처리 중에 남은 로그를 모아 화면에 보여 주기 위한 핸들러 (14주차 1교시: 실패 장면은 로그를 화면에)."""
+
+    def __init__(self):
+        super().__init__(level=logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        self.lines.append(f"{record.levelname:<7} {record.name.replace('prayer_agent.', '')} - {record.getMessage()}")
+
+
+def run_with_logs(fn, *args, **kwargs):
+    """fn 을 실행하면서 걸린 시간과 prayer_agent 로그를 함께 돌려줍니다."""
+    h = _ListHandler()
+    root = logging.getLogger("prayer_agent")
+    root.addHandler(h)
+    t0 = _time.perf_counter()
+    try:
+        out = fn(*args, **kwargs)
+    finally:
+        root.removeHandler(h)
+    return out, round(_time.perf_counter() - t0, 1), h.lines
+
+
+def recovery_panel(trace: list, elapsed: float, logs: list[str]) -> None:
+    """실패-극복 장면: 오류(빨강) → 재시도·폴백(노랑) → 복구 완료(초록) 순서로 보여 주고 로그를 붙입니다.
+    장애가 없었으면 처리 시간만 보여 줍니다. (14주차 1교시 시연 영상 체크리스트)"""
+    errors = [t for t in trace if isinstance(t["result"], str) and "오류" in t["result"]]
+    fallbacks = [t for t in trace if "폴백" in t["step"] or (isinstance(t["result"], str) and "재시도" in t["result"])]
+    if not errors:
+        st.caption(f"⏱ 처리 시간 {elapsed}초")
+        return
+    st.error(f"1차 실패 — {errors[0]['step']}: {errors[0]['result']}")
+    retried = any("재시도" in str(t["result"]) for t in errors)
+    used_fallback = any(t["step"].startswith("3-1. 폴백") or t["step"].startswith("3-4. 폴백") for t in trace)
+    if used_fallback:
+        st.warning(("재시도도 실패 → " if retried else "") + "규칙 모드(폴백)로 대체해 답변")
+    else:
+        st.warning(f"재시도 → {len(errors) + 1}회차에 성공")
+    st.success(f"복구 완료 — 참석자는 답장을 받았습니다 · 처리 시간 {elapsed}초 (재시도 대기 포함)")
+    warn = [l for l in logs if l.startswith("WARNING") or l.startswith("ERROR") or "폴백" in l or "재시도" in l]
+    if warn:
+        st.code("\n".join(warn[-6:]), language="text")
+
+
 # 예시 문의(가상 데이터) - 선택 상자에 넣어 시연을 빠르게 합니다.
 samples = json.loads((DATA_DIR / "sample_inquiries.json").read_text(encoding="utf-8"))["logs"]
 
@@ -79,6 +126,11 @@ with st.sidebar:
     st.metric("등록 에이전트", len(system.registry.agents))
     for name, desc in system.registry.list_agents():
         st.caption(f"• **{name}** — {desc}")
+    # 14주차 1교시 체크리스트: LangGraph 시각화 다이어그램을 사이드바에 표시
+    _graph_png = Path(__file__).resolve().parents[1] / "docs" / "images" / "diagram_langgraph_flow.png"
+    if _graph_png.exists():
+        with st.expander("🔀 LangGraph 워크플로우"):
+            st.image(str(_graph_png))
     st.divider()
     st.subheader("🕒 기준 시각 (시뮬레이션)")
     # ?date=2027-08-03 처럼 주소로 기준 날짜를 줄 수 있습니다 (시연 영상 촬영·자동 스크린샷용).
@@ -101,9 +153,10 @@ with st.sidebar:
     st.divider()
     # 13주차 3교시: 실제 서비스의 5~10% 요청은 실패한다 → 일부러 장애를 내서 폴백이 동작하는지 보여 줍니다.
     st.subheader("🧪 장애 시뮬레이션")
-    f1 = st.toggle("응대 에이전트 LLM 오류", key="fault_inquiry")
+    # 14주차 1교시: '1차 실패 → 재시도 → 성공'과 '계속 실패 → 폴백' 두 장면을 모두 보여 줄 수 있게 세 단계로 고릅니다.
+    f1 = st.radio("응대 에이전트 LLM 오류", ["끔", "1번만 실패", "계속 실패"], horizontal=True, key="fault_inquiry_mode")
     f2 = st.toggle("번역 LLM 오류", key="fault_translate")
-    resilience.set_fault("inquiry", -1 if f1 else 0)
+    resilience.set_fault("inquiry", {"끔": 0, "1번만 실패": 1, "계속 실패": -1}[f1])
     resilience.set_fault("translate", -1 if f2 else 0)
     st.warning("모든 문의·참석자는 **예시(가상) 데이터**입니다.\n실제 문자·카톡은 보내지 않고 '발송함'에만 기록합니다.")
 
@@ -133,10 +186,11 @@ with tab1:
         if go and message.strip():
             with st.status("에이전트 처리 중…", expanded=True) as status:
                 # 필터 → 분류 → 응대 → 담당자 알림 → 발송함, 다섯 단계를 실행하고 단계별 기록(trace)을 받습니다.
-                result = system.handle_incoming(channel, sender, message, now=now)
+                result, sec, logs = run_with_logs(system.handle_incoming, channel, sender, message, now=now)
                 for t in result["trace"]:
                     st.markdown(f"**{t['step']}** — {describe(t['result'])}")
-                status.update(label=f"처리 완료: {result['status']}", state="complete", expanded=True)
+                status.update(label=f"처리 완료: {result['status']} · {sec}초", state="complete", expanded=True)
+            recovery_panel(result["trace"], sec, logs)
             if result.get("reply"):
                 st.markdown("**📤 보낼 답장 (발송함에 기록)**")
                 st.html(phone_bubble(result["reply"]))  # st.html: 마크다운 해석 없이 그대로 표시
@@ -162,6 +216,8 @@ with tab_chat:
             st.markdown(m["content"].replace("\n", "  \n"))
             if m.get("meta"):
                 st.caption(m["meta"])
+            if m.get("trace") and i == len(chat["messages"]) - 1:  # 마지막 답장: 실패-극복 과정 표시
+                recovery_panel(m["trace"], m.get("elapsed", 0), m.get("logs", []))
             if m.get("trace"):  # 가장 최근 답장의 처리 단계만 펼쳐서 보여 줍니다
                 with st.expander("LangGraph 처리 단계", expanded=i == len(chat["messages"]) - 1):
                     for t in m["trace"]:
@@ -172,17 +228,18 @@ with tab_chat:
             st.markdown(prompt)
         with st.chat_message("assistant"):
             with st.status("LangGraph 워크플로우 실행 중…", expanded=False) as status:
-                result = system.handle_incoming("kakao", chat["sid"], prompt, now=now)
+                result, sec, logs = run_with_logs(system.handle_incoming, "kakao", chat["sid"], prompt, now=now)
                 for t in result["trace"]:
                     st.markdown(f"**{t['step']}** — {describe(t['result'])}")
-                status.update(label="처리 단계 보기", state="complete")
+                status.update(label=f"처리 단계 보기 · {sec}초", state="complete")
             reply = result.get("reply") or f"(답장하지 않음 — {result.get('reason')})"
             lang = result.get("language", {})
             tools = ", ".join((result.get("answer") or {}).get("tools_used", [])) or "-"
-            meta = (f"언어 {lang.get('language_name', '-')} · 경로 `{result.get('path') or '-'}` · 도구 {tools}")
+            meta = (f"언어 {lang.get('language_name', '-')} · 경로 `{result.get('path') or '-'}` · 도구 {tools} · {sec}초")
             st.markdown(reply.replace("\n", "  \n"))
             st.caption(meta)
-        chat["messages"].append({"role": "assistant", "content": reply, "meta": meta, "trace": result["trace"]})
+        chat["messages"].append({"role": "assistant", "content": reply, "meta": meta, "trace": result["trace"],
+                                 "elapsed": sec, "logs": logs})
         st.rerun()
     with st.expander("셔틀 좌석 예약 DB (모의) 보기"):
         st.json(_load_bookings())
@@ -203,9 +260,14 @@ with tab2:
         with st.chat_message("user"):
             st.markdown(prompt)
         with st.chat_message("assistant"):
-            with st.status("> 작업 처리 중...", expanded=True) as status:
+            # 14주차 1교시: st.status 로 '계획 수립 중 → 실행 중 → 완료' 상태와 처리 시간을 보여 줍니다.
+            with st.status("📝 계획 수립 중…", expanded=True) as status:
+                t0 = _time.perf_counter()
+                plan = system.plan(prompt)
+                status.update(label=f"⚙️ 실행 중 — 작업 {len(plan.tasks)}개")
                 # Supervisor 실행: 계획(plan) → 에이전트 순차 실행 → 요약. 기준 시각을 넘겨 리마인더가 같은 날짜로 평가되게 합니다.
-                result = system.run(prompt, {"now": now.isoformat()})
+                result = system.run(prompt, {"now": now.isoformat()}, plan=plan)
+                sec = round(_time.perf_counter() - t0, 1)
                 st.write(f"판단 근거: {result['plan'].reasoning}")
                 st.write(f"실행 모드: {result['plan'].execution_mode}")
                 for i, task in enumerate(result["plan"].tasks, 1):
@@ -215,8 +277,14 @@ with tab2:
                         st.success(f"[{r.agent_name}] {r.message}")
                     else:
                         st.error(f"[{r.agent_name}] {r.message} ({r.error})")
-                status.update(label="> 모든 작업 완료!", state="complete", expanded=True)
+                if not result["plan"].tasks:  # 처리할 수 없는 요청: 억지로 실행하지 않고 분명히 안내
+                    status.update(label=f"⛔ 처리할 수 없는 요청 · {sec}초", state="error", expanded=True)
+                else:
+                    status.update(label=f"✅ 모든 작업 완료 · {sec}초", state="complete", expanded=True)
+            if not result["plan"].tasks:
+                st.error("이 시스템이 처리할 수 없는 요청입니다. 행사 문의·리포트·리마인더·홍보 문구 중에서 요청해 주세요.")
             st.markdown(result["summary"])
+            st.caption(f"⏱ 처리 시간 {sec}초 · 에이전트 {len(result['results'])}개 실행")
         st.session_state.messages.append({"role": "assistant", "content": result["summary"]})
 
 # ---------------- 3. 운영 리포트 ----------------
