@@ -172,7 +172,7 @@ function qr(s, path, x, y, label) {
 }
 // 9. 동영상
 {
-  const s = base("시연 영상 (약 9분 45초)", "동영상");
+  const s = base("시연 영상 (8분 23초)", "동영상");
   s.addText(D.video, { x: X, y: 1.45, w: 9.5, h: 0.45, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
   const parts = [["① 도입", "훅 · 순서 안내 · 성장 이야기 · 전체 구조"], ["② 기본 기능", "요금 도구 · 대화 기억 · 긴급 문의 · 모르는 질문"],
                  ["③ 복잡한 기능", "셔틀 예약 · 다국어 · 운영자 명령 · 리포트 · 리마인더"], ["④ 하이라이트", "1번만 실패 → 재시도 / 계속 실패 → 폴백"],

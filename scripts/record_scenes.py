@@ -57,24 +57,83 @@ CURSOR_JS = """
 
 
 # 장면별 '긴 대기 구간' 기록 (녹화 시작 기준 초). 영상으로 바꿀 때 이 구간을 잘라 냅니다.
-SCENE = {"t0": 0.0, "waits": []}
+SCENE = {"t0": 0.0, "waits": [], "marks": [], "num": 0}
+KEEP, TAIL_KEEP, LONG_WAIT = 1.5, 0.5, 4.0  # 4초 넘는 AI 응답 대기는 앞 1.5초 + 끝 0.5초만 남김 (점프 컷, 배속 아님)
+
+# ---- 문장 단위 싱크 ----
+# docs/video/sync/sentence_cuts.json: 장면 녹음(sNN.mp3) 안에서 '문장 사이 1초 쉼'의 가운데 시각.
+# 장면 함수는 문장 k 를 말하기 시작할 화면 동작 직전에 say(k) 를 부릅니다. say 는 앞 문장 길이만큼
+# 화면이 흘렀는지(잘라 낼 대기 구간은 빼고) 확인한 뒤 표시(mark)를 남기고, build_video.py 가
+# 이 표시에 맞춰 문장 k 의 목소리를 놓습니다 (화면은 1배속, 목소리는 늘이거나 줄이지 않음).
+import json as _json
+_SYNC = ROOT / "docs" / "video" / "sync" / "sentence_cuts.json"
+CUTS = _json.loads(_SYNC.read_text(encoding="utf-8")) if _SYNC.exists() else {}
 
 
-def wait_idle(page, sec=1.5, timeout=240000):
+def sent_durs(num):
+    c = CUTS.get(f"s{num:02d}")
+    if not c:
+        return []
+    b = [0.0] + c["cuts"] + [c["dur"]]
+    return [b[i + 1] - b[i] for i in range(len(b) - 1)]
+
+
+def _cut_amount(upto):
+    """녹화 시작 후 upto 초까지 잘려 나갈 대기 시간 합계."""
+    tot = 0.0
+    for a, b in SCENE["waits"]:
+        a2, b2 = a + KEEP, b - TAIL_KEEP
+        if b2 > a2:
+            tot += max(0.0, min(upto, b2) - a2)
+    return tot
+
+
+def eff_now():
+    t = time.time() - SCENE["t0"]
+    return t - _cut_amount(t)
+
+
+def say(k, lead=0.0):
+    """문장 k 시작 표시. 앞 문장(k-1)의 목소리 길이만큼 화면이 흐를 때까지 기다린 뒤 표시합니다."""
+    durs = sent_durs(SCENE["num"])
+    if k > 0 and SCENE["marks"] and k - 1 < len(durs):
+        pk, pt = SCENE["marks"][-1]
+        until = pt + sum(durs[pk:k]) + lead  # 앞 표시부터 이번 문장 전까지의 문장들 목소리 길이
+        while eff_now() < until:
+            time.sleep(0.05)
+    SCENE["marks"].append((k, eff_now()))
+
+
+def finish():
+    """마지막 문장 목소리 길이만큼 화면을 유지합니다."""
+    durs = sent_durs(SCENE["num"])
+    if SCENE["marks"] and durs:
+        k, t = SCENE["marks"][-1]
+        while eff_now() < t + sum(durs[k:]) + 0.2:
+            time.sleep(0.05)
+
+
+def wait_idle(page, sec=1.5, timeout=240000, run=False):
     """Streamlit 재실행(LLM 호출 포함)이 끝날 때까지 기다립니다. 'Running' 표시가 사라지면 완료로 봅니다.
 
     Claude 응답 시간은 매번 달라서(Supervisor 는 40초~3분) 10초 넘게 기다린 구간은 기록해 두었다가
     영상에서 잘라 냅니다 (cut_long_waits). 화면 변화로 찾는 freezedetect 는 입력 커서·스피너 때문에
     구간을 제대로 못 찾아서, 기다린 시각을 직접 재는 방식을 택했습니다.
     """
-    time.sleep(sec)
     start = time.time()
+    time.sleep(sec)
     try:
+        # 'Running' 표시가 늦게 뜰 수 있어, 먼저 뜰 때까지(최대 3초) 기다린 뒤 사라질 때까지 기다립니다.
+        if run:  # AI 호출이 있는 동작만: 표시가 늦게 떠도 놓치지 않게
+            try:
+                page.wait_for_selector('[data-testid="stStatusWidget"]', state="attached", timeout=3000)
+            except Exception:
+                pass
         page.wait_for_selector('[data-testid="stStatusWidget"]', state="detached", timeout=timeout)
     except Exception:  # 표시가 안 뜨는 짧은 재실행도 있어 실패해도 계속 진행
         log.debug("status widget wait timeout")
     end = time.time()
-    if end - start > 10:
+    if end - start > LONG_WAIT:
         SCENE["waits"].append((start - SCENE["t0"], end - SCENE["t0"]))
     time.sleep(0.6)
 
@@ -89,11 +148,32 @@ def click(page, locator, pause=0.6):
     locator.click()
 
 
-def slow_type(page, locator, text, delay=90):
-    """입력칸을 비우고 사람이 치듯 한 글자씩 입력합니다."""
+def human_keys(page, text):
+    """사람이 치는 속도(초당 약 7자)로 한 글자씩 입력. 띄어쓰기·문장 끝에서는 잠깐 쉽니다."""
+    import random
+    rnd = random.Random(len(text))
+    for ch in text:
+        page.keyboard.type(ch)
+        time.sleep(rnd.uniform(0.11, 0.17))
+        if ch == " ":
+            time.sleep(rnd.uniform(0.08, 0.16))
+        elif ch in ".?!~。？":
+            time.sleep(0.35)
+
+
+LONG_TEXT = 60  # 이보다 긴 글(여러 문장 문의·문서)은 붙여넣기처럼 한 번에 넣습니다
+
+
+def slow_type(page, locator, text, delay=None):
+    """입력칸을 비우고 입력합니다. 짧은 글은 사람이 치듯 한 글자씩, 긴 글은 붙여넣기처럼 한 번에."""
     click(page, locator, 0.3)
     locator.fill("")
-    locator.press_sequentially(text, delay=delay)
+    if len(text) > LONG_TEXT or text.count(".") + text.count("?") > 1:
+        time.sleep(0.4)
+        locator.fill(text)
+        time.sleep(0.6)
+    else:
+        human_keys(page, text)
 
 
 def scroll(page, dy, steps=30, pause=0.03):
@@ -116,11 +196,14 @@ class Recorder:
                                        record_video_size={"width": W, "height": H}, locale="ko-KR")
         ctx.add_init_script(CURSOR_JS)
         page = ctx.new_page()
+        # 영상은 첫 화면이 그려질 때부터 기록됩니다. 빈 화면을 먼저 그려 영상 0초 = 시계 0초로 맞춥니다.
+        page.set_content("<html><body style='margin:0;background:#f4f5f7'></body></html>")
         t0 = time.time()
-        SCENE.update(t0=t0, waits=[])
+        SCENE.update(t0=t0, waits=[], marks=[], num=num)
         try:
             fn(page)
-            time.sleep(1.5)  # 마지막 화면을 잠깐 유지 (합칠 때 이 프레임을 늘려 씁니다)
+            finish()
+            time.sleep(0.8)
         except Exception:
             log.exception("장면 %d 녹화 중 오류 — 여기까지 녹화된 영상은 저장합니다", num)
         finally:
@@ -131,10 +214,12 @@ class Recorder:
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(webm), "-r", "30", "-c:v", "libx264",
                         "-pix_fmt", "yuv420p", "-crf", "20", "-an", str(mp4)], check=True)
         cut_long_waits(mp4, SCENE["waits"])
+        marks_v = [(k, round(t, 3)) for k, t in SCENE["marks"]]
+        (OUT / f"scene{num:02d}.json").write_text(_json.dumps({"marks": marks_v}, ensure_ascii=False), encoding="utf-8")
         log.info("장면 %02d 저장: %s (%.1f초 녹화)", num, mp4.name, time.time() - t0)
 
 
-def cut_long_waits(mp4: Path, waits, keep=3.0, tail=0.5):
+def cut_long_waits(mp4: Path, waits, keep=KEEP, tail=TAIL_KEEP):
     """LLM 응답을 기다린 긴 구간을 '앞 3초 + 끝 0.5초'만 남기고 잘라 냅니다.
 
     Args:
@@ -227,10 +312,10 @@ def terminal_page(page, command: str, output: str):
     prompt = "(.venv) $ "
     for i in range(len(command) + 1):  # 명령어 타이핑 효과
         t.evaluate("(el, s) => el.textContent = s", prompt + command[:i] + "▌")
-        time.sleep(0.06)
+        time.sleep(0.14 if i < len(command) and command[i:i + 1] != " " else 0.28)  # 사람이 치는 속도
     time.sleep(0.8)
     t.evaluate("(el, s) => el.textContent = s", prompt + command + "\n" + output)
-    time.sleep(5)
+    time.sleep(1.5)
 
 
 # ---------------- 앱 장면 ----------------
@@ -243,15 +328,33 @@ def open_app(page, date=None, reset=False):
         wait_idle(page, 1)
 
 
-def ask(page, message, channel=None, sender=None, pick=False, read=5.0):
-    """문의 자동응대 탭에서 문의 하나를 수신 시뮬레이션합니다.
+def point(page, target, pause=0.4, steps=30):
+    """빨간 점 커서를 대상(locator 또는 (x, y))으로 천천히 옮겨 '지금 말하는 곳'을 가리킵니다."""
+    try:
+        if isinstance(target, tuple):
+            x, y = target
+        else:
+            loc = target.first if hasattr(target, "first") else target
+            loc.scroll_into_view_if_needed(timeout=3000)
+            b = loc.bounding_box()
+            if not b:
+                return
+            x, y = b["x"] + min(b["width"] / 2, 260), b["y"] + b["height"] / 2
+        page.mouse.move(x, y, steps=steps)
+        time.sleep(pause)
+    except Exception:
+        log.debug("point 실패: %s", target)
 
-    pick=True 면 '예시 문의 고르기' 상자에서 검색해 고르고, 아니면 문의 내용 칸에 직접 입력합니다.
+
+def ask_send(page, message, channel=None, sender=None, pick=False):
+    """문의 자동응대 탭에서 문의 하나를 수신 시뮬레이션합니다 (입력 → 채널 → 발신자 → 수신 → 결과 대기).
+
+    pick=True 면 '예시 문의 고르기' 상자에서 앞부분을 쳐서 고르고, 아니면 문의 내용 칸에 직접 입력합니다.
     """
     if pick:
         box = page.get_by_label("예시 문의 고르기")
         click(page, box)
-        page.keyboard.type(message[:8], delay=80)  # 선택 상자는 검색이 되므로 앞부분만 쳐도 찾습니다
+        human_keys(page, message[:8])  # 선택 상자는 검색이 되므로 앞부분만 쳐도 찾습니다
         time.sleep(0.5)
         page.keyboard.press("Enter")
         wait_idle(page, 0.8)
@@ -261,194 +364,277 @@ def ask(page, message, channel=None, sender=None, pick=False, read=5.0):
         click(page, page.get_by_text(channel, exact=True), 0.3)
         wait_idle(page, 0.5)
     if sender:
-        slow_type(page, page.get_by_label("발신자(가짜 번호)"), sender, 40)
+        slow_type(page, page.get_by_label("발신자(가짜 번호)"), sender)
         page.keyboard.press("Tab")
     click(page, page.get_by_role("button", name="📨 수신 시뮬레이션"))
-    wait_idle(page, 2)
-    # 오른쪽 결과(답장 말풍선)가 보이도록 살짝 내려 줍니다.
-    page.mouse.move(W * 0.72, H * 0.6, steps=15)
-    scroll(page, 260)
-    time.sleep(read)
-    scroll(page, -260)
+    wait_idle(page, 1, run=True)
+
+
+def reply_bubble(page):
+    return page.get_by_text("보낼 답장", exact=False)
+
+
+def step(page, label):
+    return page.get_by_text(label, exact=False)
 
 
 def s04(page):
     open_app(page, reset=True)
-    page.mouse.move(130, 120, steps=25)  # 사이드바 'LLM 모드' 가리키기
-    time.sleep(2.5)
-    ask(page, "외부숙소 4인실 4명이면 얼마예요?", channel="kakao", pick=True, read=7)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    say(1)
+    point(page, (130, 120))  # 사이드바 'LLM 모드' 표시
+    say(2)
+    ask_send(page, "외부숙소 4인실 4명이면 얼마예요?", channel="kakao", pick=True)
+    say(3)
+    point(page, step(page, "처리 완료"))
+    say(4)
+    for lab in ("1. 필터", "2. 분류", "3. 응대", "5. 발송"):
+        point(page, step(page, lab), pause=1.2, steps=20)
+    say(5)
+    point(page, reply_bubble(page))
+    page.mouse.move(W * 0.72, H * 0.72, steps=25)
 
 
 def s05(page):
     open_app(page)
-    ask(page, "그럼 2인실 2명은 얼마예요?", channel="kakao", read=6)
-    ask(page, "감사합니다~", channel="kakao", read=5)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    ask_send(page, "그럼 2인실 2명은 얼마예요?", channel="kakao")
+    say(1)
+    point(page, reply_bubble(page))
+    page.mouse.move(W * 0.66, H * 0.66, steps=20)
+    say(2)
+    page.mouse.move(W * 0.72, H * 0.7, steps=30)
+    say(3)
+    ask_send(page, "감사합니다~", channel="kakao")
+    point(page, reply_bubble(page))
+    page.mouse.move(W * 0.68, H * 0.75, steps=25)
 
 
 def s06(page):
     open_app(page, date="2027-08-03")
-    page.mouse.move(150, 560, steps=25)  # 사이드바 '행사 2일째' 가리키기
-    time.sleep(2)
-    ask(page, "지금 목원대 정문인데 셔틀이 안 보여요 급해요", channel="sms", sender="010-0000-2222", pick=True, read=8)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    say(1)
+    point(page, (150, 560))  # 사이드바 기준 날짜 '행사 2일째'
+    say(2)
+    ask_send(page, "지금 목원대 정문인데 셔틀이 안 보여요 급해요", channel="sms", sender="010-0000-2222", pick=True)
+    say(3)
+    point(page, step(page, "2. 분류"))
+    say(4)
+    point(page, reply_bubble(page))
+    page.mouse.move(W * 0.7, H * 0.72, steps=25)
+    point(page, step(page, "4. 담당자 알림"))
+    say(5)
+    page.mouse.move(W * 0.72, H * 0.6, steps=30)
 
 
 def s07(page):
     open_app(page, date="2027-08-03")
-    ask(page, "반려견 데려가도 되나요?", sender="010-0000-3333", pick=True, read=6)
-    ask(page, "[광고] 여름 특가 숙박 50% 할인", pick=True, read=4)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    say(1)
+    ask_send(page, "반려견 데려가도 되나요?", sender="010-0000-3333", pick=True)
+    point(page, reply_bubble(page))
+    say(2)
+    point(page, step(page, "4. 담당자 알림"))
+    say(3)
+    ask_send(page, "[광고] 여름 특가 숙박 50% 할인", pick=True)
+    point(page, step(page, "1. 필터"))
 
 
 def s10(page):
     # 14주차 1교시: 계획 수립 중 → 실행 중 → 완료(처리 시간) 상태 표시, 그리고 처리할 수 없는 요청 안내
     open_app(page, date="2027-07-26")
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
     click(page, page.get_by_role("tab", name="🧭 운영자 명령"))
     wait_idle(page, 0.8)
+    say(1)
     chat = page.get_by_placeholder("무엇을 도와드릴까요?")
-    slow_type(page, chat, "이번 주 문의 통계 리포트 만들고 참석자 리마인더도 보내줘", 70)
+    slow_type(page, chat, "이번 주 문의 통계 리포트 만들고 참석자 리마인더도 보내줘")
     chat.press("Enter")
-    wait_idle(page, 3, timeout=180000)
+    wait_idle(page, 1, timeout=180000, run=True)
+    say(2)
     page.mouse.move(W * 0.6, H * 0.6, steps=15)
     scroll(page, 500, steps=50)
-    time.sleep(4)
+    say(3)
     scroll(page, 500, steps=50)
-    time.sleep(3)
+    say(4)
     chat = page.get_by_placeholder("무엇을 도와드릴까요?")
-    slow_type(page, chat, "제주도 비행기 표 예매해줘", 80)
+    slow_type(page, chat, "제주도 비행기 표 예매해줘")
     chat.press("Enter")
-    wait_idle(page, 3, timeout=180000)
+    wait_idle(page, 1, timeout=180000, run=True)
+    say(5)
     page.mouse.move(W * 0.6, H * 0.6, steps=15)
     scroll(page, 3000, steps=40)
-    time.sleep(5)
 
 
 def s11(page):
     open_app(page, date="2027-07-26")
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
     click(page, page.get_by_role("tab", name="📊 운영 리포트"))
     wait_idle(page, 0.8)
     click(page, page.get_by_role("button", name="📊 리포트 생성"))
-    wait_idle(page, 3, timeout=180000)
+    wait_idle(page, 1, timeout=180000, run=True)
     page.mouse.move(W * 0.6, H * 0.6, steps=15)
     for _ in range(4):  # 그래프 → 표 → FAQ 제안 → 할 일 순서로 천천히 내려가며 보여 줍니다
-        scroll(page, 380, steps=40)
-        time.sleep(2.5)
+        scroll(page, 380, steps=30)
+        time.sleep(0.8)
+    say(1)
     dl = page.get_by_role("button", name="📄 PDF 다운로드")
     if dl.count():
-        dl.first.scroll_into_view_if_needed()
-        page.mouse.move(*(lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(dl.first.bounding_box()), steps=20)
-        time.sleep(2)
+        point(page, dl)
+    say(2)
+    scroll(page, -900, steps=40)
 
 
 def s12(page):
     open_app(page, date="2027-08-01")
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
     click(page, page.get_by_role("tab", name="⏰ 리마인더"))
     wait_idle(page, 0.8)
     click(page, page.get_by_role("button", name="⏰ 조건 평가 → 발송함에 넣기"))
-    wait_idle(page, 3, timeout=180000)
+    wait_idle(page, 1, timeout=180000, run=True)
+    say(1)
     page.mouse.move(W * 0.6, H * 0.6, steps=15)
-    scroll(page, 500, steps=50)
+    scroll(page, 250, steps=40)
     time.sleep(4)
+    scroll(page, 250, steps=40)
+    say(2)
     page.mouse.wheel(0, -5000)
     time.sleep(0.5)
     click(page, page.get_by_role("tab", name="📮 발송함(모의)"))
     wait_idle(page, 1)
     page.mouse.move(W * 0.6, H * 0.6, steps=15)
     scroll(page, 600, steps=60)
-    time.sleep(4)
 
 
 # ---------------- 12~13주차 새 장면 (대화형 상담 탭) ----------------
-def chat_say(page, text, read=5.0):
+def chat_say(page, text):
     """'💬 대화형 상담' 탭의 채팅 입력칸에 참석자 메시지를 치고 답장이 나올 때까지 기다립니다."""
     box = page.get_by_placeholder("참석자 메시지를 입력하세요")
-    slow_type(page, box, text, 70)
+    slow_type(page, box, text)
     box.press("Enter")
-    wait_idle(page, 2, timeout=180000)
+    wait_idle(page, 1, timeout=180000, run=True)
     page.mouse.move(W * 0.6, H * 0.55, steps=15)
     scroll(page, 1500, steps=30)  # 마지막 답장과 'LangGraph 처리 단계'가 보이게 아래로
-    time.sleep(read)
-
-
-def open_chat(page, reset=False):
-    open_app(page, reset=reset)
-    click(page, page.get_by_role("tab", name="💬 대화형 상담"))
-    wait_idle(page, 0.8)
 
 
 def s08(page):
     # 12주차 2교시 Function Calling: 이름이 빠지면 되묻고 → 좌석 확인 → 예약 도구 → 예약번호
-    open_chat(page, reset=True)
-    chat_say(page, "8월 3일 아침 9시 셔틀 2자리 예약하고 싶어요", read=4)
-    chat_say(page, "김은혜입니다", read=6)
+    open_app(page, reset=True)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    say(1)
+    click(page, page.get_by_role("tab", name="💬 대화형 상담"))
+    wait_idle(page, 0.8)
+    say(2)
+    chat_say(page, "8월 3일 아침 9시 셔틀 2자리 예약하고 싶어요")
+    say(3)
+    chat_say(page, "김은혜입니다")
+    say(4)
     click(page, page.get_by_text("셔틀 좌석 예약 DB (모의) 보기"))
     time.sleep(1)
     scroll(page, 800, steps=20)
-    time.sleep(4)
 
 
 def s09(page):
     # 12주차 3교시 다국어: 언어 감지 → 한국어로 RAG·도구 → 문화 맞춤 번역(용어집)
-    open_chat(page)
-    chat_say(page, "How much is a 2-person room at the external lodging?", read=6)
-    chat_say(page, "8月3日の朝、シャトルバスは何時に出発しますか？", read=7)
+    open_app(page)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    click(page, page.get_by_role("tab", name="💬 대화형 상담"))
+    wait_idle(page, 0.8)
+    say(1)
+    chat_say(page, "How much is a 2-person room at the external lodging?")
+    say(2)
+    page.mouse.move(W * 0.62, H * 0.5, steps=30)
+    say(3)
+    chat_say(page, "8月3日の朝、シャトルバスは何時に出発しますか？")
+    say(4)
+    page.mouse.move(W * 0.62, H * 0.45, steps=30)
 
 
-def show_recovery(page, read=8.0):
+def show_recovery(page):
     """마지막 답장의 실패-극복 패널(빨강 → 노랑 → 초록 + 로그)이 화면 가운데 오도록 스크롤합니다."""
     err = page.locator('[data-testid="stAlertContentError"]').last
     if err.count():
         err.evaluate("e => e.scrollIntoView({behavior: 'smooth', block: 'start'})")
         time.sleep(0.8)
         scroll(page, -300, steps=15)  # 답장 끝부분(경로·처리 시간)도 함께 보이게 조금 위로
-    time.sleep(read)
+        point(page, err)
 
 
 def s13(page):
     # 실패-극복 하이라이트 (13주차 3교시 기능 + 14주차 1교시 연출):
     # ① '1번만 실패' → 1회차 오류(빨강) → 재시도 성공(노랑→초록) + 로그
     # ② '계속 실패' → 2회 실패 → 규칙 모드 폴백으로도 정확한 답
-    open_chat(page, reset=True)
+    open_app(page, reset=True)
+    say(0)  # 페이지가 다 뜬 뒤부터 사용 (로딩 화면은 버림)
+    click(page, page.get_by_role("tab", name="💬 대화형 상담"))
+    wait_idle(page, 0.8)
+    say(1)
     click(page, page.get_by_text("1번만 실패", exact=True))
     wait_idle(page, 1)
-    time.sleep(1.5)
-    chat_say(page, "외부숙소 4인실 4명이면 얼마예요?", read=1)
-    show_recovery(page, read=9)
+    chat_say(page, "외부숙소 4인실 4명이면 얼마예요?")
+    say(2)
+    show_recovery(page)
+    for sel in ('[data-testid="stAlertContentWarning"]', '[data-testid="stAlertContentSuccess"]'):
+        loc = page.locator(sel).last
+        if loc.count():
+            point(page, loc, pause=1.0)
+    say(3)
+    code = page.locator('[data-testid="stCode"]').last
+    if code.count():
+        point(page, code)
+    say(4)
     page.mouse.wheel(0, -5000)
     time.sleep(0.4)
     click(page, page.get_by_text("계속 실패", exact=True))
     wait_idle(page, 1)
-    time.sleep(1)
-    chat_say(page, "외부숙소 2인실 2명이면 얼마예요?", read=1)
-    show_recovery(page, read=9)
+    say(5)
+    chat_say(page, "외부숙소 2인실 2명이면 얼마예요?")
+    show_recovery(page)
+    say(6)
+    page.mouse.move(W * 0.62, H * 0.62, steps=30)
 
 
 # ---------------- 문서·터미널 장면 ----------------
+# 문서 장면은 문장 길이(sentence_cuts.json)만큼 화면을 보여 주도록 hold 를 계산합니다.
+def hold_for(num, ks, extra=0.0):
+    d = sent_durs(num)
+    return max(3.0, sum(d[k] for k in ks if k < len(d)) - 1.6 + extra)
+
+
 def s01(page):
-    image_page(page, crop_png(pdf_page_png(1), 0.0, 0.45), "AI에이전트서비스개발 개인 프로젝트", hold=9, zoom=1.08)
+    say(0)
+    image_page(page, crop_png(pdf_page_png(1), 0.0, 0.45), "AI에이전트서비스개발 개인 프로젝트", hold=hold_for(1, range(4)), zoom=1.08)
 
 
 def s02(page):
-    image_page(page, ROOT / "docs" / "images" / "diagram_growth.png", "성장 이야기: v0 → 멀티 에이전트", hold=14, zoom=1.15)
+    say(0)
+    image_page(page, ROOT / "docs" / "images" / "diagram_growth.png", "성장 이야기: v0 → 멀티 에이전트", hold=hold_for(2, range(5)), zoom=1.15)
 
 
 def s03(page):
-    image_page(page, ROOT / "docs" / "images" / "diagram_architecture.png", "전체 구조", hold=12, zoom=1.2)
+    say(0)
+    image_page(page, ROOT / "docs" / "images" / "diagram_architecture.png", "전체 구조", hold=hold_for(3, range(6)), zoom=1.2)
 
 
 def s14(page):
     # 화면에 보이는 테스트 결과는 녹화 직전에 실제로 실행한 출력입니다 (오프라인 모드로 실행).
     res = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests"], cwd=ROOT, capture_output=True, text=True,
                          env={**__import__("os").environ, "LLM_PROVIDER": "offline"})
+    say(0)
+    image_page(page, pdf_page_png(find_pdf_page("8. 트러블슈팅") + 1), "트러블슈팅 기록 (개발 문서 8장)", hold=hold_for(14, [0, 1]), zoom=1.1)
+    say(2)
     terminal_page(page, "python -m pytest -q tests", res.stdout.strip()[-1500:])
-    image_page(page, pdf_page_png(find_pdf_page("8. 트러블슈팅") + 1), "트러블슈팅 기록 (개발 문서 8장)", hold=6, zoom=1.1)
 
 
 def s15(page):
-    # 같은 32건을 오프라인·Claude 로 돌린 비교표(7.9) → 회고(10장) 순서로 보여 줍니다.
-    image_page(page, pdf_page_png(find_pdf_page("7.9 예시")), "같은 32건: 규칙 모드 vs Claude", hold=7, zoom=1.15)
-    image_page(page, pdf_page_png(find_pdf_page("7.16 LangGraph")), "LangGraph 전환 뒤 회귀 확인 (7.16)", hold=6, zoom=1.1)
-    image_page(page, pdf_page_png(find_pdf_page("10. 회고")), "회고와 다음 목표 (개발 문서 10장)", hold=6, zoom=1.1)
-    # 14주차 1교시: 마무리에 향후 계획과 GitHub 안내 (주소가 생기면 make_qr.py → make_outro_card.py 후 다시 녹화)
-    image_page(page, ROOT / "docs" / "images" / "card_outro.png", "향후 계획 · GitHub", hold=7, zoom=1.04)
+    # 같은 32건 비교표(7.9) → LangGraph 회귀(7.16) → 회고(10장) → 향후 계획·GitHub 카드
+    say(0)
+    h = hold_for(15, [0])
+    image_page(page, pdf_page_png(find_pdf_page("7.9 예시")), "같은 32건: 규칙 모드 vs Claude", hold=h * 0.5, zoom=1.15)
+    image_page(page, pdf_page_png(find_pdf_page("7.16 LangGraph")), "LangGraph 전환 뒤 회귀 확인 (7.16)", hold=max(2.0, h * 0.5 - 2.3), zoom=1.1)
+    say(1)
+    image_page(page, ROOT / "docs" / "images" / "card_outro.png", "향후 계획 · GitHub", hold=hold_for(15, [1, 2, 3], extra=3.0), zoom=1.04)
+
 
 
 # 장면 번호 = 함수 이름(sNN). 다음 주 장면은 함수 sNN 하나만 추가하면 자동으로 잡힙니다.

@@ -15,7 +15,8 @@ streamlit run src/app.py                              # http://localhost:8501
 - 예시 문의 32건 일괄 처리 결과표: `python scripts/run_demo.py` → `docs/results/eval_*.md`
 - 다른 에이전트 1회씩 실행: `python scripts/run_llm_agents.py` → `docs/results/agents_*.md`
 - 12~13주차 기능(셔틀 예약·다국어·폴백·LangGraph 회귀) 실측: `python scripts/run_week12_13_eval.py` → `docs/results/week12_13_*.md`
-- 시연 영상: `python scripts/record_scenes.py`(장면 녹화) → `python scripts/build_video.py --preview`(목소리 없는 자막 미리보기) → 녹음 `s01.mp3`~`s12.mp3` 를 `docs/video/audio/` 에 넣고 `python scripts/build_video.py` → `docs/video/out/final.mp4`
+- 시연 영상(최종, 문장 단위 싱크): 한 번에 녹음한 파일을 `scripts/prepare_recording.py`로 정리(문장 안 쉼 0.3초·문장 사이 1초) → `docs/video/audio/s01~s15.mp3` + `docs/video/sync/sentence_cuts.json` → `python scripts/record_scenes.py`(장면 녹화, 짧은 입력은 사람 속도로 타이핑·긴 글은 붙여넣기, 문장 시작 표시 저장) → `python scripts/build_video_synced.py` → `docs/video/out/final.mp4` (화면 1배속, 목소리는 늘이거나 줄이지 않고 동작이 길면 문장 뒤에 무음, 자막 없음, faststart)
+- 예전 방식(장면 길이에 맞춰 배속): `python scripts/build_video.py --preview` / `--no-subs`
 - 지식베이스 다시 가져오기(원본은 읽기만): `python scripts/sync_kb.py <원본 knowledge.md>`
 - QR 코드: `python scripts/make_qr.py --github <저장소 주소> --video <영상 주소>` → `python scripts/build_pdf.py`
 

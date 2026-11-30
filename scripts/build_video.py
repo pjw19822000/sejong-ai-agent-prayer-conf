@@ -197,8 +197,8 @@ def main():
     joined = work / "joined.mp4"
     run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", joined])
     out = OUT / f"{name}.mp4"
-    if args.no_subs:
-        joined.replace(out)
+    if args.no_subs:  # +faststart: 재생 정보(moov)를 앞으로 → 채팅·브라우저에서 바로 재생
+        run(["ffmpeg", "-y", "-loglevel", "error", "-i", joined, "-c", "copy", "-movflags", "+faststart", out])
     else:
         style = "FontName=NanumGothic,FontSize=13,PrimaryColour=&H00FFFFFF,BackColour=&H80000000,BorderStyle=3,Outline=1,MarginV=22"
         run(["ffmpeg", "-y", "-loglevel", "error", "-i", joined, "-vf",

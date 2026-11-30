@@ -403,19 +403,19 @@ guard ─(광고·무관)→ END
 ### 7.19 제출 요건 점검표
 | 요건 (출처) | 상태 | 근거 |
 |---|---|---|
-| PPT: 제목·프로젝트 개요·구현 내용·동영상·회고/Future work (최종 프로젝트 안내) | 초안 완료 | `docs/presentation.pptx` (영상·GitHub 주소 칸은 업로드 후 채움) |
-| 동영상: 구현/시연, 5~15분 mp4 (안내) | 목소리 없는 미리보기 완료(약 9분 45초) | 녹음 mp3를 넣으면 `build_video.py`가 싱크 맞춘 최종본 생성 |
-| 동영상을 YouTube '공개/일부 공개'로 올리고 PPT에 URL (안내) | **본인 확인 필요** | 업로드는 본인 계정으로 |
+| PPT: 제목·프로젝트 개요·구현 내용·동영상·회고/Future work (최종 프로젝트 안내) | 완료 | `docs/presentation.pptx` (GitHub 주소·QR 입력, 영상 주소는 업로드 후 입력) |
+| 동영상: 구현/시연, 5~15분 mp4 (안내) | 완료 (8분 23초, 본인 목소리, 자막 없음, 문장 단위 싱크·화면 1배속·사람 속도 타이핑) | `scripts/prepare_recording.py` → `record_scenes.py` → `build_video_synced.py` |
+| 동영상을 YouTube '공개/일부 공개'로 올리고 PPT에 URL (안내) | 진행 중 | '일부 공개'로 업로드 후 주소·QR 입력 |
 | LMS 용량 초과 시 720p 이하 인코딩 (안내) | 준비됨 | 영상은 1280×720으로 만듦 |
 | 소스 코드 .py (안내) | 완료 | `src/`, `scripts/`, `tests/` |
-| GitHub Public 저장소 + PPT에 URL (안내) | **본인 확인 필요** | 로컬 저장소·커밋·태그 준비 완료, 올리기만 남음 |
+| GitHub Public 저장소 + PPT에 URL (안내) | 완료 | https://github.com/pjw19822000/sejong-ai-agent-prayer-conf (표지·PPT·영상 마지막 장면에 주소·QR) |
 | 시연 영상 5단 구성·실패-극복 장면 (37·39강) | 완료 | `docs/storyboard.md`, 장면 s13 |
 | README 6단 구조·짧게·데모 GIF·Mermaid·3줄 설치·`.env.example` (38강) | 완료 | `README.md`, `test_readme_follows_six_part_story_structure` |
 | 기술 블로그 5단 구조 초안 (38강) | 완료(비공개 초안) | `docs/blog/langgraph-retry-fallback.md` |
 | API 키 노출 없음 (39강) | 완료 | `test_no_secrets_tracked_and_env_example_exists` |
 | 다른 사람이 받아서 실행 가능 (39강) | 완료 | 깨끗한 사본에서 `pip install -r requirements.txt` → 테스트 통과 (9장) |
 | 버전 관리 흔적 (39강) | 완료 | `CHANGELOG.md`, git 태그 v0.1~v1.0 |
-| QR 코드 (39강) | 자리만 | 주소가 생기면 `make_qr.py` → `build_pdf.py` |
+| QR 코드 (39강) | GitHub 완료 · 영상은 업로드 후 | `make_qr.py` → `build_pdf.py` |
 
 ---
 

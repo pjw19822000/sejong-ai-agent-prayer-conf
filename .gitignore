@@ -11,3 +11,5 @@ docs/video/_raw/
 docs/video/out/_parts_*/
 docs/video/audio/*.mp3
 docs/video/out/guide_tts.*
+docs/video/out/final.*
+docs/video/scenes/*.cut.mp4

@@ -75,22 +75,26 @@ for kind,r,info in events:
             add(cur,cut(pos,a+EDGE)); cur=S[info["i"]+1]["scene"]; pos=max(a,bb-EDGE)
             stats["between"].append((L,"scene"))
         elif L>=BETWEEN_T:
-            add(cur,cut(pos,a+BETWEEN_T/2)); pos=bb-BETWEEN_T/2; stats["between"].append((L,BETWEEN_T))
+            add(cur,cut(pos,a+BETWEEN_T/2)); add(cur,("M",0)); pos=bb-BETWEEN_T/2; stats["between"].append((L,BETWEEN_T))
         else:
-            add(cur,cut(pos,a+L/2)); add(cur,np.zeros(int((BETWEEN_T-L)*SR),np.float32)); pos=a+L/2
+            add(cur,cut(pos,a+L/2)); add(cur,("M",int((BETWEEN_T-L)*SR)//2)); add(cur,np.zeros(int((BETWEEN_T-L)*SR),np.float32)); pos=a+L/2
             stats["between"].append((L,BETWEEN_T))
 add(cur,cut(pos,end_t))
-def join(parts):
+MARKS={}
+def join(parts,sid=None):
+    marks=[]
     y=parts[0]
     for p in parts[1:]:
+        if isinstance(p,tuple): marks.append(len(y)+p[1]); continue
         if len(y)>fade and len(p)>fade:
             w=np.linspace(0,1,fade,dtype=np.float32)
             y=np.concatenate([y[:-fade],y[-fade:]*(1-w)+p[:fade]*w,p[fade:]])
         else: y=np.concatenate([y,p])
+    MARKS[sid]=[round(m/SR,3) for m in marks]  # 장면 오디오 안 '문장 사이 1초 쉼'의 가운데 시각
     return y
 info={}
 for sid,parts in scenes.items():
-    y=join(parts)
+    y=join(parts,sid)
     pcm=(np.clip(y,-1,1)*32767).astype(np.int16).tobytes()
     subprocess.run(["ffmpeg","-y","-v","error","-f","s16le","-ar",str(SR),"-ac","1","-i","-",f"{R}/scenes/{sid}_raw.wav"],input=pcm,check=True)
     info[sid]=round(len(y)/SR,2)
@@ -100,4 +104,5 @@ print("문장 안 쉼:",len(ins),"개 · 0.3초로 줄인 것",sum(1 for L,t in 
 print("문장 사이 쉼:",len(bet),"개 (장면 경계",len(stats['between'])-len(bet),"개 제외) · 원래 길이 최소 %.2f 평균 %.2f 최대 %.2f · 1초보다 짧아 늘린 것 %d"%(min(L for L,_ in bet),np.mean([L for L,_ in bet]),max(L for L,_ in bet),sum(1 for L,_ in bet if L<1)))
 print("숨소리 등 쉼에 합친 구간:",len(merged))
 print("삽입(경계에 쉼 없음):",sum(1 for x in bounds if x.get('inserted')))
+json.dump({sid:{"dur":info[sid],"cuts":MARKS[sid]} for sid in info},open(f"{R}/work/sentence_cuts.json","w"),indent=1)
 json.dump({"scenes":info,"in":ins,"between":bet},open(f"{R}/work/pause_stats.json","w"))
