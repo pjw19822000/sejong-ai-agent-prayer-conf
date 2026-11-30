@@ -136,12 +136,18 @@ def srt_time(t: float) -> str:
 
 
 def main():
+    global LEAD, TAIL, MAX_SPEED
     ap = argparse.ArgumentParser()
     ap.add_argument("--audio", default=str(VIDEO / "audio"), help="s01.mp3~sNN.mp3 (또는 narration.mp3) 폴더")
     ap.add_argument("--preview", action="store_true", help="목소리 없이 narration.md 목표 길이로 미리보기")
     ap.add_argument("--name", default=None, help="출력 파일 이름 (기본: final 또는 preview_no_voice_subs)")
     ap.add_argument("--no-subs", action="store_true", help="자막 없이")
+    ap.add_argument("--lead", type=float, default=LEAD, help="장면 시작 후 목소리까지 쉼(초)")
+    ap.add_argument("--tail", type=float, default=TAIL, help="목소리 끝난 뒤 다음 장면까지 쉼(초)")
+    ap.add_argument("--max-speed", type=float, default=MAX_SPEED, help="화면이 길 때 최대 빠르기 배수")
     args = ap.parse_args()
+
+    LEAD, TAIL, MAX_SPEED = args.lead, args.tail, args.max_speed
 
     global N
     nar = narration()
