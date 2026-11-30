@@ -5,7 +5,7 @@
 
 ![시연 GIF](docs/demo.gif)
 
-🎬 시연 영상: _(YouTube 링크 — 업로드 후 추가)_ · 📄 [개발 문서 PDF](docs/dev-doc.pdf) · 📊 [발표 PPT](docs/presentation.pptx) · 📝 [기술 블로그 초안](docs/blog/langgraph-retry-fallback.md)
+🎬 시연 영상: [YouTube (일부 공개)](https://youtu.be/C1fC60wrZ5o) · 📄 [개발 문서 PDF](docs/dev-doc.pdf) · 📊 [발표 PPT](docs/presentation.pptx) · 📝 [기술 블로그 초안](docs/blog/langgraph-retry-fallback.md)
 
 세종사이버대학교 AI에이전트서비스개발(서영진 교수) 개인 프로젝트 · 데이터는 모두 예시(가상)이고 발송은 모의 발송함에만 기록됩니다.
 

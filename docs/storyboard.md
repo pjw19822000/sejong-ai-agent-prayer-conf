@@ -32,4 +32,4 @@
 - [x] LangGraph 다이어그램 — s03 · 사이드바
 - [x] 마무리에 향후 계획과 GitHub 안내 — s15
 - [ ] 본인 목소리 녹음 (`docs/video/audio/s01.mp3`~`s15.mp3`) → `python scripts/build_video.py`
-- [ ] YouTube '공개' 또는 '일부 공개' 업로드 후 URL을 PPT·README·QR에 반영
+- [x] YouTube '일부 공개' 업로드 완료 (https://youtu.be/C1fC60wrZ5o) → PPT·README·QR 반영

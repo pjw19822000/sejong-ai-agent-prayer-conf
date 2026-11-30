@@ -382,7 +382,7 @@ guard ─(광고·무관)→ END
 |---|---|---|---|
 | 37강(14주차 1교시) 시연 영상 | 5단 구성(훅 → 기본 → 복잡 → 실패-극복 → 마무리), `st.status`로 진행 상태, 처리 시간 표시, `st.error → st.warning → st.success`, 로그를 화면에(`logging + st.code`), 처리할 수 없는 요청은 `st.error`, LangGraph 그림 | 운영자 명령: **계획 수립 중 → 실행 중 → 완료 · N초**, 작업이 없으면 ⛔ + `st.error` / 대화형 상담·문의 탭: 처리 시간, **실패-극복 패널**(1차 실패 → 재시도·폴백 → 복구 완료 + WARNING 로그) / 장애 스위치 3단계 / 사이드바 LangGraph 그림 / 내레이션을 5단 구성으로 다시 씀(약 9분 45초) | `src/app.py`, `scripts/make_graph_png.py`, `docs/narration.md`, `docs/storyboard.md` |
 | 38강(2교시) README·기술 블로그 | README 6단 구조와 3초 이해, 데모 GIF·Mermaid 아키텍처·3줄 설치·`.env.example`, 블로그는 문제 → 원인 → 시도 → 해결 → 배운 점, 제목 키워드·소제목·alt·태그·내부 링크 | README 92줄로 재작성(예전 내용은 `docs/RUNNING.md`로), `docs/demo.gif`, Mermaid 레이어 아키텍처 / 블로그 초안 「LangGraph 재시도·폴백으로 LLM 장애에도 멈추지 않는 문자 응대 에이전트 만들기」(태그·alt·내부 링크 포함, 비공개 초안) | `README.md`, `docs/blog/langgraph-retry-fallback.md` |
-| 39강(3교시) 포트폴리오 조언 | 흔한 실수: **API 키 노출**, **실행 안 되는 코드**, 설명 없는 코드, 성공 장면만 있는 영상, 너무 긴 README / 꾸준한 버전 관리 / QR 코드 / 완벽보다 완성 | 키 패턴·`.env` 추적 여부를 검사하는 테스트, README 구조·분량 테스트, **깨끗한 사본에서 설치 → 테스트**, 실패-극복 장면을 영상 하이라이트로, `CHANGELOG.md` + 버전 태그(v0.1~v1.0), QR 자리(주소 확정 후 `make_qr.py`) | `tests/test_week14.py`, `CHANGELOG.md` |
+| 39강(3교시) 포트폴리오 조언 | 흔한 실수: **API 키 노출**, **실행 안 되는 코드**, 설명 없는 코드, 성공 장면만 있는 영상, 너무 긴 README / 꾸준한 버전 관리 / QR 코드 / 완벽보다 완성 | 키 패턴·`.env` 추적 여부를 검사하는 테스트, README 구조·분량 테스트, **깨끗한 사본에서 설치 → 테스트**, 실패-극복 장면을 영상 하이라이트로, `CHANGELOG.md` + 버전 태그(v0.1~v1.0), QR 코드(GitHub·시연 영상, `make_qr.py`) | `tests/test_week14.py`, `CHANGELOG.md` |
 
 ### 7.18 시연 장면 실측 (`docs/results/week14_llm.md`, Claude, 2026-11-30 KST)
 영상에 나오는 장면을 화면 없이 같은 코드로 돌려, 영상과 문서의 숫자가 실제 값인지 확인했습니다.
@@ -403,9 +403,9 @@ guard ─(광고·무관)→ END
 ### 7.19 제출 요건 점검표
 | 요건 (출처) | 상태 | 근거 |
 |---|---|---|
-| PPT: 제목·프로젝트 개요·구현 내용·동영상·회고/Future work (최종 프로젝트 안내) | 완료 | `docs/presentation.pptx` (GitHub 주소·QR 입력, 영상 주소는 업로드 후 입력) |
+| PPT: 제목·프로젝트 개요·구현 내용·동영상·회고/Future work (최종 프로젝트 안내) | 완료 | `docs/presentation.pptx` (GitHub·YouTube 주소와 QR 입력: https://youtu.be/C1fC60wrZ5o) |
 | 동영상: 구현/시연, 5~15분 mp4 (안내) | 완료 (8분 23초, 본인 목소리, 자막 없음, 문장 단위 싱크·화면 1배속·사람 속도 타이핑) | `scripts/prepare_recording.py` → `record_scenes.py` → `build_video_synced.py` |
-| 동영상을 YouTube '공개/일부 공개'로 올리고 PPT에 URL (안내) | 진행 중 | '일부 공개'로 업로드 후 주소·QR 입력 |
+| 동영상을 YouTube '공개/일부 공개'로 올리고 PPT에 URL (안내) | 완료 | '일부 공개'로 업로드: https://youtu.be/C1fC60wrZ5o (표지·PPT에 주소·QR) |
 | LMS 용량 초과 시 720p 이하 인코딩 (안내) | 준비됨 | 영상은 1280×720으로 만듦 |
 | 소스 코드 .py (안내) | 완료 | `src/`, `scripts/`, `tests/` |
 | GitHub Public 저장소 + PPT에 URL (안내) | 완료 | https://github.com/pjw19822000/sejong-ai-agent-prayer-conf (표지·PPT·영상 마지막 장면에 주소·QR) |
@@ -415,7 +415,7 @@ guard ─(광고·무관)→ END
 | API 키 노출 없음 (39강) | 완료 | `test_no_secrets_tracked_and_env_example_exists` |
 | 다른 사람이 받아서 실행 가능 (39강) | 완료 | 깨끗한 사본에서 `pip install -r requirements.txt` → 테스트 통과 (9장) |
 | 버전 관리 흔적 (39강) | 완료 | `CHANGELOG.md`, git 태그 v0.1~v1.0 |
-| QR 코드 (39강) | GitHub 완료 · 영상은 업로드 후 | `make_qr.py` → `build_pdf.py` |
+| QR 코드 (39강) | 완료 (GitHub · 시연 영상 https://youtu.be/C1fC60wrZ5o) | `make_qr.py` → `build_pdf.py` |
 
 ---
 
