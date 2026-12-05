@@ -134,6 +134,7 @@ def _llm_text(prompt: PromptTemplate, **kw) -> str:
         raise RuntimeError("LLM 없음")
 
     def call():
+        """번역을 한 번 호출합니다. 장애 시뮬레이션이 켜져 있으면 실패할 수 있습니다."""
         maybe_fail("translate")
         return message_text(llm.invoke(prompt.format(**kw))).strip()
     return with_retry(call, label="번역")

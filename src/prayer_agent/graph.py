@@ -77,6 +77,7 @@ def build_inquiry_graph(orch):
 
     # ---------------- 노드 ----------------
     def guard(s: InquiryState):
+        """광고·인증번호·일시정지 문자를 LLM 호출 전에 걸러 냅니다."""
         g = check_message(s["message"], blocked=s.get("blocked", False), paused=s.get("paused", False))
         out = {"trace": _t(s, "1. 필터", "통과" if g.allowed else f"건너뜀 - {g.skip_reason}")}
         if not g.allowed:
@@ -84,6 +85,7 @@ def build_inquiry_graph(orch):
         return out
 
     def detect_lang(s: InquiryState):
+        """문의 언어를 감지하고, 외국어면 한국어로 번역해 이후 단계에 넘깁니다."""
         det = multilang.detect_language(s["message"])
         out = {"lang": det.model_dump(), "message_ko": s["message"]}
         note = f"{det.language_name}({det.language}) · {det.method} · 신뢰도 {det.confidence}"
@@ -98,6 +100,7 @@ def build_inquiry_graph(orch):
         return out
 
     def foreign_offline(s: InquiryState):
+        """LLM이 없을 때 외국어 문의에 해당 언어 기본 안내를 돌려줍니다."""
         lang = s["lang"]["language"]
         reply = multilang.TEMPLATES.get(lang, multilang.TEMPLATES["en"])["foreign_offline"]
         return {"reply": reply, "status": "replied", "escalate": "외국어", "path": "default",
@@ -107,6 +110,7 @@ def build_inquiry_graph(orch):
                 "trace": _t(s, "3. 응대", "LLM 없이는 번역할 수 없어 해당 언어 기본 안내 + 담당자 연결")}
 
     def classify(s: InquiryState):
+        """분야·긴급도·감정을 분류하고, 무관하거나 이력 없는 인사는 건너뜁니다."""
         cls = reg.get("classifier").classify(s["message_ko"])
         recent = store.replied_within(s["key"], timedelta(hours=24), s["now"])
         out = {"classification": cls.model_dump(), "recent": recent, "trace": _t(s, "2. 분류", cls.model_dump())}
@@ -119,6 +123,7 @@ def build_inquiry_graph(orch):
         return out
 
     def respond(s: InquiryState):
+        """분류 결과를 바탕으로 RAG·도구로 답장을 만듭니다. 실패하면 재시도·폴백 경로로 넘깁니다."""
         cls = s["classification"]
         attempt = s.get("respond_attempts", 0) + 1
         try:
@@ -189,6 +194,7 @@ def build_inquiry_graph(orch):
                 "trace": _t(s, "3-4. 폴백", "번역 실패 → 해당 언어 기본 안내 + 담당자 알림")}
 
     def notify(s: InquiryState):
+        """긴급·불만·미답변 등 담당자 확인이 필요하면 운영팀 알림(모의)을 남깁니다."""
         cls, a = s["classification"], s["answer"]
         why = s.get("escalate")
         if not why and (cls.get("needs_human") or not a.get("answered")):
@@ -204,6 +210,7 @@ def build_inquiry_graph(orch):
         return {"trace": _t(s, "4. 담당자 알림", "필요 없음")}
 
     def send(s: InquiryState):
+        """참석자 답장을 모의 발송함에 기록합니다. 실제 문자·카톡은 보내지 않습니다."""
         queue_message(s["key"], s["channel"], s["reply"], kind="auto_reply",
                       meta={"category": s["classification"].get("category"), "lang": s["lang"]["language"],
                             "path": s.get("path", "")})
@@ -212,23 +219,29 @@ def build_inquiry_graph(orch):
 
     # ---------------- 조건부 분기 ----------------
     def route_after_guard(s):
+        """필터를 통과하면 언어 감지, 건너뛸 문자는 종료로 보냅니다."""
         return "end" if s.get("status") == "skipped" else "detect_lang"
 
     def route_after_lang(s):
+        """외국어인데 LLM이 없으면 기본 안내, 아니면 분류로 보냅니다."""
         return "foreign_offline" if s["lang"]["language"] != "ko" and get_llm() is None else "classify"
 
     def route_after_classify(s):
+        """답장이 필요 없으면 종료, 아니면 응대로 보냅니다."""
         return "end" if s.get("status") == "skipped" else "respond"
 
     def route_after_respond(s):
+        """응대가 성공하면 품질 검사, 아니면 재시도 또는 규칙 모드 폴백으로 보냅니다."""
         if s.get("answer"):
             return "quality"
         return "respond" if s.get("respond_attempts", 0) < MAX_RESPOND_ATTEMPTS else "rule_fallback"
 
     def route_after_quality(s):
+        """품질 검사를 통과하면 다국어 정리, 실패하면 규칙 모드 폴백으로 보냅니다."""
         return "localize" if s["quality"]["passed"] else "rule_fallback"
 
     def route_after_localize(s):
+        """번역이 괜찮으면 알림 단계, 아니면 재시도 또는 기본 안내로 보냅니다."""
         if s["lang"]["language"] == "ko" or s.get("quality", {}).get("lang_ok"):
             return "notify"
         return "localize" if s.get("localize_attempts", 0) < MAX_LOCALIZE_ATTEMPTS else "default_localized"

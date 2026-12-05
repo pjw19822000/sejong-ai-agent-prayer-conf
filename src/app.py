@@ -74,10 +74,12 @@ class _ListHandler(logging.Handler):
     """처리 중에 남은 로그를 모아 화면에 보여 주기 위한 핸들러 (14주차 1교시: 실패 장면은 로그를 화면에)."""
 
     def __init__(self):
+        """화면에 보여줄 로그 줄을 담을 목록을 만듭니다."""
         super().__init__(level=logging.INFO)
         self.lines: list[str] = []
 
     def emit(self, record):
+        """한 건의 로그를 '레벨 로거이름 - 메시지' 형식으로 목록에 추가합니다."""
         self.lines.append(f"{record.levelname:<7} {record.name.replace('prayer_agent.', '')} - {record.getMessage()}")
 
 

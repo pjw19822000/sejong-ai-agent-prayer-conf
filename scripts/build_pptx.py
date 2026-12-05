@@ -1,10 +1,14 @@
 """발표 PPT(최종 프로젝트 제출용) 생성: docs/presentation.pptx
 
-과제 안내의 PPT 구성(제목 · 프로젝트 개요 · 구현 내용 · 동영상 · 회고/Future work)을 따릅니다.
-슬라이드는 PptxGenJS(Node)로 만들고, 이미지 비율은 이 스크립트가 계산해 넘깁니다.
-영상·GitHub 주소는 docs/images/qr_*.txt (scripts/make_qr.py 가 만듦)가 있으면 자동으로 들어갑니다.
+학교 공모전 양식 2쪽 '작품 소개서' 순서를 따릅니다.
+  01 기본정보 → 02 작품 설명(목적·기능·기술·기대효과) → 03 이미지·영상·링크
+그다음 구조·하이라이트·실측·회고 슬라이드를 붙입니다.
+영상·GitHub 주소는 docs/images/qr_*.txt (scripts/make_qr.py)가 있으면 자동으로 들어갑니다.
+
 사용: python scripts/build_pptx.py
 """
+from __future__ import annotations
+
 import json
 import subprocess
 import tempfile
@@ -15,213 +19,372 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 IMG = ROOT / "docs" / "images"
 OUT = ROOT / "docs" / "presentation.pptx"
+SLIDE_IMG = IMG / "_pptx"
+
+# ---- 작품 소개서(양식 2쪽)에서 바꿀 수 있는 값 ----
+TITLE = "기도 컨퍼런스 운영 에이전트"
+# 한 줄 소개 (50자 내외). 현재 47자.
+ONE_LINER = "참석자 문자·카톡 문의를 분류하고 근거로 답하며, 장애에도 멈추지 않는 운영 에이전트"
+# 제작자 표기: "실명" / "팀명·별칭" / "제작자 미표시"
+AUTHOR_MARK = "실명"
+AUTHOR_NAME = "AI실무활용학과 24932001 박정원"
+# 시연 영상 홍보 활용 (양식 03): True 이면 '심사용 시연 영상의 홍보 활용 가능'에 체크
+VIDEO_PROMO_OK = True
+VIDEO_SECONDS = "8분 23초"
+DEPARTMENT = "AI실무활용학과"
+STUDENT_ID = "24932001"
+AUTHOR_SHORT = "박정원"
+COURSE = "AI에이전트서비스개발"
+ADVISOR = "서영진 교수"
+SCHOOL = "세종사이버대학교"
 
 
 def url(name, fallback):
+    """qr_*.txt 에 저장된 주소를 읽고, 없으면 안내 문구를 씁니다."""
     f = IMG / f"qr_{name}.txt"
     return f.read_text(encoding="utf-8").strip() if f.exists() else fallback
 
 
-def fit(name, x, y, w, h):
+def fit(path: Path, x, y, w, h):
     """이미지를 (x,y,w,h) 상자 안에 비율을 지켜 가운데 배치한 좌표."""
-    p = IMG / name
-    iw, ih = Image.open(p).size
+    iw, ih = Image.open(path).size
     s = min(w / iw, h / ih)
     fw, fh = iw * s, ih * s
-    return {"path": str(p), "x": round(x + (w - fw) / 2, 3), "y": round(y + (h - fh) / 2, 3), "w": round(fw, 3), "h": round(fh, 3)}
+    return {"path": str(path), "x": round(x + (w - fw) / 2, 3), "y": round(y + (h - fh) / 2, 3),
+            "w": round(fw, 3), "h": round(fh, 3)}
 
 
-def opt_img(name, *box):
-    return fit(name, *box) if (IMG / name).exists() else None
+def prepare_images() -> None:
+    """PPT에 넣을 대표·실행 화면을 만듭니다. 전화번호·예시 이름 칸은 잘라 냅니다."""
+    SLIDE_IMG.mkdir(exist_ok=True)
+    home = Image.open(IMG / "01_home.png")
+    w, h = home.size
+    # 발신자(가상 번호) 칸이 나오기 전까지만 — 작품 첫화면(제목·탭·입력)
+    home.crop((int(w * 0.20), 0, w, int(h * 0.40))).save(SLIDE_IMG / "hero.png")
+    fee = Image.open(IMG / "02_inquiry_fee.png")
+    fw, fh = fee.size
+    # 오른쪽 결과 칸만 (왼쪽 입력 칸의 가상 번호가 보이지 않게)
+    fee.crop((int(fw * 0.585), 0, fw, fh)).save(SLIDE_IMG / "shot_fee.png")
+    for src, dst in (
+        ("12_chat_multilang.png", "shot_multi.png"),
+        ("14_recovery_panel.png", "shot_recovery.png"),
+        ("15_operator_impossible.png", "shot_refuse.png"),
+    ):
+        Image.open(IMG / src).convert("RGB").save(SLIDE_IMG / dst)
 
 
-DATA = {
-    "out": str(OUT),
-    "github": url("github", "GitHub 주소: (Public 저장소 업로드 후 추가)"),
-    "video": url("video", "YouTube 주소: ('공개' 또는 '일부 공개' 업로드 후 추가)"),
-    "qr_github": str(IMG / "qr_github.png") if (IMG / "qr_github.png").exists() else None,
-    "qr_video": str(IMG / "qr_video.png") if (IMG / "qr_video.png").exists() else None,
-    "growth": fit("diagram_growth.png", 6.9, 1.35, 5.9, 5.4),
-    "arch": fit("diagram_architecture.png", 0.6, 1.3, 7.6, 5.7),
-    "graph": fit("diagram_langgraph_flow.png", 8.6, 1.3, 4.2, 5.7),
-    "fee": fit("02_inquiry_fee.png", 5.6, 1.35, 7.2, 4.6),
-    "booking": fit("11_chat_booking.png", 0.6, 2.35, 6.0, 3.9),
-    "multi": fit("12_chat_multilang.png", 6.75, 2.35, 6.0, 3.9),
-    "recovery": opt_img("14_recovery_panel.png", 0.6, 1.35, 7.4, 5.5) or fit("13_chat_fallback.png", 0.6, 1.35, 7.4, 5.5),
-    "operator": opt_img("15_operator_impossible.png", 5.9, 1.35, 6.9, 4.4) or fit("06_supervisor.png", 5.9, 1.35, 6.9, 4.4),
-}
+def main() -> None:
+    """이미지를 준비하고 PptxGenJS로 PPT를 만든 뒤, 글머리표 스키마를 고칩니다."""
+    prepare_images()
+    data = {
+        "out": str(OUT),
+        "title": TITLE,
+        "one_liner": ONE_LINER,
+        "one_liner_len": f"{len(ONE_LINER)}자",
+        "author_mark": AUTHOR_MARK,
+        "author_name": AUTHOR_NAME,
+        "department": DEPARTMENT,
+        "student_id": STUDENT_ID,
+        "author_short": AUTHOR_SHORT,
+        "course": COURSE,
+        "advisor": ADVISOR,
+        "school": SCHOOL,
+        "video_promo_ok": VIDEO_PROMO_OK,
+        "video_seconds": VIDEO_SECONDS,
+        "github": url("github", "https://github.com/pjw19822000/sejong-ai-agent-prayer-conf"),
+        "video": url("video", "https://youtu.be/C1fC60wrZ5o"),
+        "qr_github": str(IMG / "qr_github.png") if (IMG / "qr_github.png").exists() else None,
+        "qr_video": str(IMG / "qr_video.png") if (IMG / "qr_video.png").exists() else None,
+        "hero": fit(SLIDE_IMG / "hero.png", 0.6, 1.45, 12.1, 5.4),
+        "growth": fit(IMG / "diagram_growth.png", 6.85, 2.15, 6.0, 3.6),
+        "arch": fit(IMG / "diagram_architecture.png", 6.9, 1.4, 5.8, 5.4),
+        "graph": fit(IMG / "diagram_langgraph_flow.png", 7.3, 1.35, 5.4, 5.5),
+        "fee": fit(SLIDE_IMG / "shot_fee.png", 0.5, 1.3, 6.1, 5.2),
+        "multi": fit(SLIDE_IMG / "shot_multi.png", 6.75, 1.3, 6.1, 5.2),
+        "recovery": fit(SLIDE_IMG / "shot_recovery.png", 0.5, 1.3, 6.1, 5.2),
+        "refuse": fit(SLIDE_IMG / "shot_refuse.png", 6.75, 1.3, 6.1, 5.2),
+        "recovery_big": fit(SLIDE_IMG / "shot_recovery.png", 0.55, 1.4, 7.6, 5.4),
+        "arch_ref": fit(IMG / "diagram_architecture.png", 0.5, 1.65, 6.6, 5.15),
+        "graph_ref": fit(IMG / "diagram_langgraph_flow.png", 7.3, 1.65, 5.4, 5.15),
+    }
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(JS)
+        js_path = f.name
+    node_path = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["node", js_path, json.dumps(data, ensure_ascii=False)], check=True,
+                   env={**__import__("os").environ, "NODE_PATH": node_path})
+    strip_bullet_size(OUT)
+    print("saved", OUT.relative_to(ROOT))
+
 
 JS = r"""
 const pptxgen = require("pptxgenjs");
 const D = JSON.parse(process.argv[2]);
 const pres = new pptxgen();
 pres.layout = "LAYOUT_WIDE";
-pres.title = "기도 컨퍼런스 운영 에이전트";
-// 발표 PC(Windows)에 기본으로 있는 맑은 고딕을 씁니다. (이 상자에서 미리보기할 때는 다른 한글 글꼴로 대체됨)
+pres.title = D.title;
+pres.author = D.author_name;
+// 발표 PC(Windows)에 기본으로 있는 맑은 고딕을 씁니다.
 const F = "Malgun Gothic", FB = "Malgun Gothic";
-const INK = "1F2933", MUTED = "52606D", ACC = "3B5BDB", LINE = "D9DEE5", BG = "FFFFFF";
-const X = 0.6, W = 12.1;
+const INK = "1F2933", MUTED = "52606D", ACC = "3B5BDB", LINE = "D9DEE5", BG = "FFFFFF", SOFT = "F5F7FA";
+const X = 0.55, W = 12.2;
 let n = 0;
 function base(title, kicker) {
   const s = pres.addSlide();
   s.background = { color: BG };
   s.addShape(pres.shapes.RECTANGLE, { x: 0, y: 0, w: 13.33, h: 0.09, fill: { color: ACC }, line: { color: ACC } });
-  if (kicker) s.addText(kicker, { x: X, y: 0.3, w: W, h: 0.3, fontFace: F, fontSize: 12, color: ACC, bold: true, margin: 0 });
-  s.addText(title, { x: X, y: 0.64, w: W, h: 0.6, fontFace: FB, fontSize: 28, bold: true, color: INK, margin: 0 });
+  if (kicker) s.addText(kicker, { x: X, y: 0.28, w: W, h: 0.28, fontFace: F, fontSize: 12, color: ACC, bold: true, margin: 0 });
+  s.addText(title, { x: X, y: 0.56, w: W, h: 0.55, fontFace: FB, fontSize: 26, bold: true, color: INK, margin: 0 });
   n += 1;
-  s.addText(String(n), { x: 12.3, y: 7.05, w: 0.5, h: 0.3, fontFace: F, fontSize: 10, color: MUTED, align: "right", margin: 0 });
+  s.addText(String(n), { x: 12.35, y: 7.08, w: 0.5, h: 0.28, fontFace: F, fontSize: 10, color: MUTED, align: "right", margin: 0 });
   return s;
 }
 function bullets(s, items, x, y, w, h, size) {
   s.addText(items.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < items.length - 1 } })),
-    { x, y, w, h, fontFace: F, fontSize: size || 15, color: INK, paraSpaceAfter: 8, valign: "top", margin: 0 });
+    { x, y, w, h, fontFace: F, fontSize: size || 15, color: INK, paraSpaceAfter: 7, valign: "top", margin: 0 });
 }
 function img(s, b) { if (b) s.addImage({ path: b.path, x: b.x, y: b.y, w: b.w, h: b.h, line: { color: LINE, width: 0.75 } }); }
 function qr(s, path, x, y, label) {
-  if (path) s.addImage({ path, x, y, w: 1.6, h: 1.6 });
+  if (path) s.addImage({ path, x, y, w: 1.55, h: 1.55 });
   else {
-    s.addShape(pres.shapes.RECTANGLE, { x, y, w: 1.6, h: 1.6, fill: { color: "F5F7FA" }, line: { color: "9AA5B1", width: 1, dashType: "dash" } });
-    s.addText("주소 확정 후\nQR 삽입", { x, y, w: 1.6, h: 1.6, fontFace: F, fontSize: 11, color: MUTED, align: "center", valign: "middle", margin: 0 });
+    s.addShape(pres.shapes.RECTANGLE, { x, y, w: 1.55, h: 1.55, fill: { color: SOFT }, line: { color: "9AA5B1", width: 1, dashType: "dash" } });
+    s.addText("QR", { x, y, w: 1.55, h: 1.55, fontFace: F, fontSize: 12, color: MUTED, align: "center", valign: "middle", margin: 0 });
   }
-  s.addText(label, { x: x - 0.2, y: y + 1.65, w: 2.0, h: 0.3, fontFace: F, fontSize: 11, color: INK, bold: true, align: "center", margin: 0 });
+  s.addText(label, { x: x - 0.25, y: y + 1.58, w: 2.05, h: 0.28, fontFace: F, fontSize: 11, color: INK, bold: true, align: "center", margin: 0 });
 }
 
-// 1. 제목
+// 1. 01 기본정보
 {
   const s = pres.addSlide(); s.background = { color: BG };
-  s.addShape(pres.shapes.RECTANGLE, { x: 0, y: 0, w: 0.35, h: 7.5, fill: { color: ACC }, line: { color: ACC } });
-  s.addText("AI에이전트서비스개발 · 최종 프로젝트", { x: 1.0, y: 1.4, w: 11, h: 0.4, fontFace: F, fontSize: 16, color: ACC, bold: true, margin: 0 });
-  s.addText("기도 컨퍼런스 운영 에이전트", { x: 1.0, y: 1.95, w: 11, h: 1.0, fontFace: FB, fontSize: 44, bold: true, color: INK, margin: 0 });
-  s.addText("참석자 문자·카톡 문의를 분류 → 근거 검색 → 답장 → 담당자 알림까지, 장애에도 멈추지 않는 멀티 에이전트",
-    { x: 1.0, y: 3.0, w: 11, h: 0.8, fontFace: F, fontSize: 18, color: MUTED, margin: 0 });
-  s.addText("AI실무활용학과  ·  24932001  ·  박정원", { x: 1.0, y: 5.2, w: 8, h: 0.4, fontFace: F, fontSize: 16, color: INK, margin: 0 });
-  s.addText("지도: 서영진 교수  ·  세종사이버대학교", { x: 1.0, y: 5.65, w: 8, h: 0.4, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
+  s.addShape(pres.shapes.RECTANGLE, { x: 0, y: 0, w: 0.32, h: 7.5, fill: { color: ACC }, line: { color: ACC } });
+  s.addText(D.course + "  ·  최종 프로젝트  ·  작품 소개서", { x: 0.9, y: 1.15, w: 11.5, h: 0.35, fontFace: F, fontSize: 15, color: ACC, bold: true, margin: 0 });
+  s.addText(D.title, { x: 0.9, y: 1.65, w: 11.6, h: 0.95, fontFace: FB, fontSize: 36, bold: true, color: INK, margin: 0 });
+  s.addText("한 줄 소개  ·  " + D.one_liner_len, { x: 0.9, y: 2.75, w: 11.5, h: 0.3, fontFace: F, fontSize: 13, color: ACC, bold: true, margin: 0 });
+  s.addText(D.one_liner, { x: 0.9, y: 3.1, w: 11.5, h: 0.7, fontFace: F, fontSize: 18, color: INK, margin: 0 });
+  s.addShape(pres.shapes.LINE, { x: 0.9, y: 4.05, w: 5.5, h: 0, line: { color: LINE, width: 1 } });
+  s.addText("제작자 표기  ·  " + D.author_mark, { x: 0.9, y: 4.3, w: 11, h: 0.3, fontFace: F, fontSize: 13, color: ACC, bold: true, margin: 0 });
+  s.addText(D.author_name, { x: 0.9, y: 4.65, w: 11, h: 0.4, fontFace: F, fontSize: 18, color: INK, margin: 0 });
+  s.addText("지도  " + D.advisor + "  ·  " + D.school, { x: 0.9, y: 5.2, w: 11, h: 0.35, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
   n += 1;
+  s.addText(String(n), { x: 12.35, y: 7.08, w: 0.5, h: 0.28, fontFace: F, fontSize: 10, color: MUTED, align: "right", margin: 0 });
 }
-// 2. 개요
+
+// 2. 02 개발 목적
 {
-  const s = base("운영 중인 '답만 하는' 자동응답을 판단하는 에이전트로", "프로젝트 개요");
-  s.addText("풀고 싶은 문제", { x: X, y: 1.4, w: 6, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
-  bullets(s, ["신청 기간마다 숙소·셔틀·환불 문의가 휴대폰으로 계속 들어옴",
-              "기존 v0(규칙·템플릿)는 급한 문의·불만을 못 골라냄",
-              "모르는 질문에도 엉뚱한 답을 보낼 위험",
-              "리마인더·리포트 같은 '먼저 할 일'은 여전히 사람 몫"], X, 1.85, 6.0, 2.4);
-  s.addText("한 줄 정의", { x: X, y: 4.45, w: 6, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
-  s.addText("문의를 분류하고, 근거로 답하고, 급한 건은 사람에게 넘기며, 행사 전 안내를 먼저 챙기는 운영 에이전트. 데이터는 모두 예시(가상), 발송은 모의 발송함.",
-    { x: X, y: 4.9, w: 6.0, h: 1.4, fontFace: F, fontSize: 15, color: INK, margin: 0, valign: "top" });
+  const s = base("어떤 문제를 풀기 위한 서비스인가", "02 작품 설명  ·  개발 목적");
+  s.addText("풀고 싶은 문제", { x: X, y: 1.3, w: 6.3, h: 0.32, fontFace: F, fontSize: 16, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "행사 신청 기간에 숙소·셔틀·환불 문의가 문자·카톡으로 몰립니다.",
+    "기존 규칙·템플릿 자동응답(v0)은 급한 문의와 불만을 골라내지 못합니다.",
+    "모르는 질문에도 잘못된 답을 보낼 위험이 있습니다.",
+    "리마인더·리포트처럼 ‘먼저 할 일’은 여전히 사람 몫입니다."
+  ], X, 1.7, 6.3, 2.6, 15);
+  s.addText("이 작품이 하는 일", { x: X, y: 4.4, w: 6.3, h: 0.32, fontFace: F, fontSize: 16, bold: true, color: ACC, margin: 0 });
+  s.addText("문의를 분류하고, 안내 자료를 근거로 답하고, 급한 건은 담당자에게 알리며, 장애가 나도 참석자가 답을 받게 하는 운영 에이전트입니다. 시연 데이터는 모두 예시(가상)이고, 발송은 모의 발송함만 사용합니다.",
+    { x: X, y: 4.8, w: 6.3, h: 1.7, fontFace: F, fontSize: 15, color: INK, margin: 0, valign: "top" });
   img(s, D.growth);
 }
-// 3. 구조
+
+// 3. 02 주요 기능
 {
-  const s = base("LangGraph 워크플로우 + 5개 전문 에이전트", "구현 내용 ① 구조");
-  img(s, D.arch); img(s, D.graph);
-  s.addText("오른쪽: 실제 그래프에서 draw_mermaid()로 그린 노드·조건부 분기", { x: 8.0, y: 7.0, w: 4.1, h: 0.3, fontFace: F, fontSize: 10, color: MUTED, margin: 0 });
+  const s = base("주요 기능 세 가지", "02 작품 설명  ·  주요 기능");
+  const feats = [
+    ["①", "문의 자동 응대", "분야·긴급도·감정을 분류하고, 지식베이스와 요금·셔틀 도구로 근거 있게 답합니다. 긴급·불만은 담당자에게 알리고, 모르면 추측하지 않고 사무실로 안내합니다."],
+    ["②", "셔틀 예약 · 다국어 상담", "빠진 정보를 되물은 뒤 함수 호출로 좌석을 조회·예약합니다. 영·일·중·베트남어 문의는 한국어로 처리한 다음, 용어집을 지켜 다시 번역합니다."],
+    ["③", "장애 대응 · 운영 지원", "LLM이 실패하면 재시도하고, 계속 실패하면 규칙 모드로 폴백합니다. 운영자는 평소 말로 리포트·리마인더·홍보를 시키고, 못 하는 일은 분명히 거절합니다."]
+  ];
+  feats.forEach(([num, title, body], i) => {
+    const y = 1.3 + i * 1.85;
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: X, y, w: W, h: 1.7, fill: { color: SOFT }, line: { color: LINE, width: 0.75 }, rectRadius: 0.08 });
+    s.addText(num, { x: X + 0.2, y: y + 0.2, w: 0.7, h: 0.45, fontFace: FB, fontSize: 22, bold: true, color: ACC, margin: 0 });
+    s.addText(title, { x: X + 1.0, y: y + 0.2, w: 10.6, h: 0.4, fontFace: FB, fontSize: 18, bold: true, color: INK, margin: 0 });
+    s.addText(body, { x: X + 1.0, y: y + 0.65, w: 10.6, h: 0.85, fontFace: F, fontSize: 14, color: INK, margin: 0, valign: "top" });
+  });
 }
-// 4. 기본 기능
+
+// 4. 02 AI 활용 기술
 {
-  const s = base("요금은 도구로 정확하게, 모르면 추측하지 않고 사무실 안내", "구현 내용 ② 기본 응대");
-  bullets(s, ["RAG(지식베이스) + 도구 호출(요금·셔틀·연락처)",
-              "분류 에이전트: 분야·긴급도·감정 → 긴급·불만·미답변은 운영팀 알림",
-              "같은 발신자의 이어지는 대화는 첫 인사 생략, 마무리 인사 구분",
-              "광고·인증번호 문자는 LLM 호출 전에 필터",
-              "기존 v0 와 같은 인사·맺음말 템플릿 유지"], X, 1.4, 4.8, 4.6, 15);
-  img(s, D.fee);
+  const s = base("활용한 AI 기술과 개발 도구", "02 작품 설명  ·  AI 활용 기술");
+  s.addText("LLM · 에이전트 · RAG", { x: X, y: 1.3, w: 6.2, h: 0.32, fontFace: F, fontSize: 16, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "LLM: Claude (claude-sonnet-5-5). 키가 없으면 규칙 모드로 동작",
+    "에이전트: LangGraph 워크플로우 + 전문 에이전트 5개",
+    "    (분류 · 응대 · 리포트 · 리마인더 · 홍보)와 Supervisor",
+    "RAG: 행사 안내 자료를 나눠 검색 (BM25·벡터) + 도구 호출",
+    "기타: 다국어 번역·용어집, 답장 품질 검사, 홍보 문구 TTS(gTTS)"
+  ], X, 1.7, 6.2, 3.0, 14);
+  s.addText("개발 도구", { x: X, y: 4.85, w: 6.2, h: 0.32, fontFace: F, fontSize: 16, bold: true, color: ACC, margin: 0 });
+  s.addText("Python, LangChain 1.x, LangGraph, Streamlit, Pydantic, pytest",
+    { x: X, y: 5.25, w: 6.2, h: 0.7, fontFace: F, fontSize: 15, color: INK, margin: 0 });
+  img(s, D.arch);
 }
-// 5. 복잡한 기능
+
+// 5. 02 기대효과
 {
-  const s = base("예약은 함수 호출로, 외국어는 한국어로 처리한 뒤 번역", "구현 내용 ③ 예약 · 다국어");
-  s.addText("셔틀 좌석 예약: 빠진 정보 되묻기 → 좌석 확인 → 예약 → 예약번호 (지어낸 번호는 품질 검사가 차단)",
-    { x: X, y: 1.4, w: W, h: 0.4, fontFace: F, fontSize: 15, color: INK, margin: 0 });
-  s.addText("다국어 상담: 언어 감지 → 한국어로 RAG·도구 → 용어집을 지킨 번역 (영·일·중·베트남어)",
-    { x: X, y: 1.8, w: W, h: 0.4, fontFace: F, fontSize: 15, color: INK, margin: 0 });
-  img(s, D.booking); img(s, D.multi);
+  const s = base("일상에서 쓰는 방법, 이 작품만의 점", "02 작품 설명  ·  기대효과");
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: X, y: 1.35, w: 5.9, h: 5.15, fill: { color: SOFT }, line: { color: LINE, width: 0.75 }, rectRadius: 0.08 });
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 6.7, y: 1.35, w: 5.9, h: 5.15, fill: { color: SOFT }, line: { color: LINE, width: 0.75 }, rectRadius: 0.08 });
+  s.addText("일상에서의 활용", { x: 0.8, y: 1.55, w: 5.5, h: 0.4, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "운영자는 반복되는 숙소·셔틀 문의 응대 시간을 줄입니다.",
+    "급한 민원과 불만은 놓치지 않고 담당자에게 넘어갑니다.",
+    "참석자는 늦은 시간 문의를 남겨도 근거 있는 답을 받습니다.",
+    "리포트·리마인더·홍보 문구도 평소 말로 시킬 수 있습니다."
+  ], 0.8, 2.15, 5.5, 4.0, 15);
+  s.addText("차별점", { x: 6.95, y: 1.55, w: 5.5, h: 0.4, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "발송은 모의라 실제 문자·카톡이 나가지 않습니다.",
+    "LLM이 멈춰도 규칙 모드 폴백으로 답을 이어 갑니다.",
+    "지어낸 예약번호나 한자 섞임은 품질 검사가 걸러 냅니다.",
+    "분류·도구·폴백 과정이 화면에 그대로 보여 검증할 수 있습니다."
+  ], 6.95, 2.15, 5.5, 4.0, 15);
 }
-// 6. 실패-극복
+
+// 6. 03 대표 이미지
 {
-  const s = base("실패해도 참석자는 반드시 답을 받는다", "구현 내용 ④ 장애 대응 (하이라이트)");
-  img(s, D.recovery);
-  bullets(s, ["1번만 실패: 1회차 오류 → 2회차 성공 (경로 llm, 5.3초)",
-              "계속 실패: 2회 실패 → 규칙 모드 폴백, 2인실 160,000원 정확 (1.2초)",
-              "화면: 빨강(실패) → 노랑(재시도·폴백) → 초록(복구 · 처리 시간) + 경고 로그",
-              "품질 검사: 지어낸 예약번호, 한국어 답장의 한자 섞임 → 규칙 모드"], 8.3, 1.45, 4.5, 5.3, 14);
+  const s = base("대표 이미지", "03 이미지·영상·링크  ·  대표 이미지 1장");
+  img(s, D.hero);
+  s.addText("시연 화면의 첫 화면. 문의 자동응대·운영자 명령·리포트·리마인더·발송함(모의)·홍보 문구 탭으로 구성됩니다.",
+    { x: X, y: 6.9, w: 11.5, h: 0.28, fontFace: F, fontSize: 12, color: MUTED, margin: 0 });
 }
-// 7. 운영자
+
+// 7. 03 실행 화면 (1/2)
 {
-  const s = base("운영자는 평소 말투로, 못 하는 일은 분명히 거절", "구현 내용 ⑤ 운영자 명령 (Supervisor)");
-  bullets(s, ["계획 수립 중 → 실행 중 → 완료 · N초 상태 표시",
-              "'리포트 만들고 리마인더도' → report → reminder (계획 4.7초)",
-              "'제주도 비행기 표 예매' → 작업 없음 → 처리 불가 안내",
-              "운영 리포트 PDF · 참석자별 맞춤 리마인더 · 홍보 문구(TTS)"], X, 1.4, 5.0, 4.6, 15);
-  img(s, D.operator);
+  const s = base("실행 화면 ① ②", "03 이미지·영상·링크  ·  실행 화면 2~4장");
+  img(s, D.fee); img(s, D.multi);
+  s.addText("① 숙소 요금 문의 — 도구로 계산한 근거 답장", { x: 0.5, y: 6.55, w: 6.1, h: 0.32, fontFace: F, fontSize: 13, color: INK, margin: 0 });
+  s.addText("② 영어 문의 — 한국어로 처리한 뒤 다시 번역", { x: 6.75, y: 6.55, w: 6.1, h: 0.32, fontFace: F, fontSize: 13, color: INK, margin: 0 });
 }
-// 8. 결과
+// 8. 03 실행 화면 (2/2)
 {
-  const s = base("실제 Claude 실행으로 확인한 숫자", "구현 내용 ⑥ 결과");
-  const stats = [["27 / 27", "답장 대상 문의 모두 답장\n(예시 32건 중 5건은 광고·인사 등 건너뜀)"],
-                 ["4.7초", "Claude 모드 문의 1건 평균 처리 시간\n(최소 2.9 · 최대 6.8초)"],
-                 ["5/5 → 0/5", "'外부숙소' 한자 섞임\n시연 준비 중 발견 → 후처리·품질 검사"],
-                 ["36개", "회귀 테스트 통과 (오프라인)\n깨끗한 사본에서 설치 → 테스트 확인"]];
+  const s = base("실행 화면 ③ ④", "03 이미지·영상·링크  ·  실행 화면 2~4장");
+  img(s, D.recovery); img(s, D.refuse);
+  s.addText("③ 장애 대응 — 실패 후 규칙 모드로 복구", { x: 0.5, y: 6.55, w: 6.1, h: 0.32, fontFace: F, fontSize: 13, color: INK, margin: 0 });
+  s.addText("④ 처리 불가 — 범위 밖 요청은 거절하고 이유를 안내", { x: 6.75, y: 6.55, w: 6.1, h: 0.32, fontFace: F, fontSize: 13, color: INK, margin: 0 });
+}
+
+// 9. 03 시연 영상
+{
+  const s = base("시연 영상", "03 이미지·영상·링크  ·  시연 영상");
+  s.addText(D.video, { x: X, y: 1.3, w: 9.4, h: 0.4, fontFace: F, fontSize: 20, bold: true, color: ACC, margin: 0 });
+  s.addText("길이 " + D.video_seconds + "  ·  YouTube 일부 공개(링크가 있는 사람만)", { x: X, y: 1.75, w: 9.4, h: 0.32, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
+  const promo = D.video_promo_ok
+    ? "☑  심사용 시연 영상의 홍보 활용 가능"
+    : "☐  심사용 시연 영상의 홍보 활용 가능";
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: X, y: 2.2, w: 7.6, h: 0.55, fill: { color: SOFT }, line: { color: LINE, width: 0.75 }, rectRadius: 0.06 });
+  s.addText(promo, { x: X + 0.2, y: 2.28, w: 7.2, h: 0.4, fontFace: F, fontSize: 16, bold: true, color: INK, margin: 0, valign: "middle" });
+  const parts = [
+    ["① 도입", "작품 소개 · 성장 이야기 · 전체 구조"],
+    ["② 기본 기능", "요금 도구 · 대화 기억 · 긴급 문의"],
+    ["③ 복잡한 기능", "셔틀 예약 · 다국어 · 운영자 명령"],
+    ["④ 하이라이트", "실패 → 재시도 · 폴백으로 복구"],
+    ["⑤ 마무리", "테스트 · 향후 계획 · GitHub"]
+  ];
+  parts.forEach(([a, b], i) => {
+    const y = 3.0 + i * 0.72;
+    s.addText(a, { x: X, y, w: 2.3, h: 0.45, fontFace: F, fontSize: 16, bold: true, color: INK, margin: 0 });
+    s.addText(b, { x: X + 2.4, y, w: 6.8, h: 0.45, fontFace: F, fontSize: 15, color: MUTED, margin: 0 });
+  });
+  qr(s, D.qr_video, 10.7, 1.45, "시연 영상");
+}
+
+// 10. 03 공개 링크
+{
+  const s = base("서비스 공개 링크", "03 이미지·영상·링크  ·  공개 링크");
+  s.addText("일반인이 볼 수 있는 주소는 GitHub 공개 저장소입니다. 별도의 상시 운영 URL은 없습니다.",
+    { x: X, y: 1.3, w: 9.3, h: 0.55, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  s.addText(D.github, { x: X, y: 2.0, w: 9.3, h: 0.45, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "src/ — Streamlit 앱과 에이전트 소스 (.py, 한국어 주석)",
+    "tests/ — 회귀 테스트 36개 (API 키 없이 실행)",
+    "docs/dev-doc.pdf — 개발 문서, docs/results/ — 실측 결과",
+    "README.md — 3줄 설치 · 구조 설명"
+  ], X, 2.65, 9.0, 2.6, 15);
+  qr(s, D.qr_github, 10.7, 1.9, "GitHub 저장소");
+}
+
+// 11. 구조 (양식 이후 참고)
+{
+  const s = base("문의가 처리되는 흐름", "참고  ·  구조");
+  s.addText("왼쪽은 전체 구조, 오른쪽은 실제 LangGraph에서 그린 노드와 조건부 분기입니다.",
+    { x: X, y: 1.25, w: W, h: 0.3, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
+  img(s, D.arch_ref);
+  img(s, D.graph_ref);
+}
+
+// 12. 하이라이트
+{
+  const s = base("실패해도 참석자는 답을 받습니다", "참고  ·  하이라이트");
+  img(s, D.recovery_big);
+  bullets(s, [
+    "한 번만 실패: 재시도 후 성공",
+    "계속 실패: 규칙 모드로 폴백해 요금을 정확히 답함",
+    "화면: 빨강(실패) → 노랑(재시도·폴백) → 초록(복구)",
+    "처리 시간과 경고 로그를 함께 표시"
+  ], 8.35, 1.5, 4.4, 5.0, 15);
+}
+
+// 13. 실측 결과
+{
+  const s = base("실제 Claude 실행으로 확인한 숫자", "참고  ·  결과");
+  const stats = [
+    ["27 / 27", "답장 대상 문의는 모두 답장\n(예시 32건 중 5건은 광고·인사 등 건너뜀)"],
+    ["4.7초", "Claude 모드 문의 1건 평균 처리 시간\n(최소 2.9 · 최대 6.8초)"],
+    ["5/5 → 0/5", "한자 ‘外’가 섞인 표기\n시연 준비 중 발견 → 후처리·품질 검사로 해소"],
+    ["36개", "회귀 테스트 통과 (오프라인)\n깨끗한 사본에서 설치 후 확인"]
+  ];
   stats.forEach(([big, small], i) => {
     const x = X + i * 3.05;
-    s.addText(big, { x, y: 1.9, w: 2.9, h: 1.0, fontFace: FB, fontSize: 36, bold: true, color: ACC, margin: 0 });
-    s.addShape(pres.shapes.LINE, { x, y: 3.0, w: 2.7, h: 0, line: { color: LINE, width: 1 } });
-    s.addText(small, { x, y: 3.15, w: 2.85, h: 1.2, fontFace: F, fontSize: 13, color: INK, margin: 0, valign: "top" });
+    s.addText(big, { x, y: 1.8, w: 2.9, h: 0.95, fontFace: FB, fontSize: 32, bold: true, color: ACC, margin: 0 });
+    s.addShape(pres.shapes.LINE, { x, y: 2.85, w: 2.7, h: 0, line: { color: LINE, width: 1 } });
+    s.addText(small, { x, y: 3.05, w: 2.9, h: 1.5, fontFace: F, fontSize: 13, color: INK, margin: 0, valign: "top" });
   });
-  s.addText("같은 32건을 LangGraph 전환 전후로 다시 돌려 규칙 모드 결과가 글자까지 같음을 확인 · 결과표와 답장 원문은 docs/results/ 에 그대로 첨부",
-    { x: X, y: 5.0, w: W, h: 0.6, fontFace: F, fontSize: 13, color: MUTED, margin: 0 });
+  s.addText("같은 32건을 LangGraph 전환 전후로 다시 돌려, 규칙 모드 결과가 글자까지 같음을 확인했습니다. 결과표와 답장 원문은 docs/results/에 있습니다.",
+    { x: X, y: 5.0, w: W, h: 0.7, fontFace: F, fontSize: 14, color: MUTED, margin: 0 });
 }
-// 9. 동영상
+
+// 14. 회고
 {
-  const s = base("시연 영상 (8분 23초)", "동영상");
-  s.addText(D.video, { x: X, y: 1.45, w: 9.5, h: 0.45, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
-  const parts = [["① 도입", "훅 · 순서 안내 · 성장 이야기 · 전체 구조"], ["② 기본 기능", "요금 도구 · 대화 기억 · 긴급 문의 · 모르는 질문"],
-                 ["③ 복잡한 기능", "셔틀 예약 · 다국어 · 운영자 명령 · 리포트 · 리마인더"], ["④ 하이라이트", "1번만 실패 → 재시도 / 계속 실패 → 폴백"],
-                 ["⑤ 마무리", "트러블슈팅 · 테스트 · 향후 계획 · GitHub"]];
-  parts.forEach(([a, b], i) => {
-    const y = 2.25 + i * 0.85;
-    s.addText(a, { x: X, y, w: 2.2, h: 0.5, fontFace: F, fontSize: 16, bold: true, color: INK, margin: 0 });
-    s.addText(b, { x: X + 2.3, y, w: 7.0, h: 0.5, fontFace: F, fontSize: 15, color: MUTED, margin: 0 });
-  });
-  qr(s, D.qr_video, 10.6, 2.4, "시연 영상");
+  const s = base("회고와 앞으로의 계획", "참고  ·  회고");
+  s.addText("배운 점", { x: X, y: 1.3, w: 5.8, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "LLM이 없거나 실패해도 같은 형식으로 내려가는 구조가 서비스를 지킵니다.",
+    "폴백만 하면 실패가 숨겨지므로, 로그와 화면 표시를 함께 둡니다.",
+    "실제 모델로 여러 번 돌려야 보이는 문제(한자 섞임)가 있습니다.",
+    "트러블슈팅 기록을 테스트로 남겨 같은 실수를 막았습니다."
+  ], X, 1.8, 5.8, 4.4, 14);
+  s.addText("앞으로의 계획", { x: 6.9, y: 1.3, w: 5.8, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
+  bullets(s, [
+    "운영자가 승인한 메시지만 실제 문자·카톡 시스템으로 보냅니다.",
+    "답하지 못한 질문을 지식베이스에 바로 더하는 화면을 만듭니다.",
+    "정답표 기반 자동 채점으로 모델을 비교합니다.",
+    "셔틀 위치 같은 실시간 정보 도구를 연결합니다."
+  ], 6.9, 1.8, 5.8, 4.4, 14);
 }
-// 10. 회고
+
+// 15. 닫는 장
 {
-  const s = base("회고와 Future work", "회고");
-  s.addText("배운 점", { x: X, y: 1.4, w: 5.8, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
-  bullets(s, ["LLM이 없거나 실패해도 같은 스키마로 내려가는 구조가 서비스를 지킴",
-              "폴백은 실패를 숨기기도 함 → 로그·화면 표시를 함께",
-              "실제 모델로 여러 번 돌려야 보이는 문제가 있음 (한자 섞임)",
-              "트러블슈팅 20건을 테스트로 남겨 재발 방지"], X, 1.85, 5.8, 3.6, 14);
-  s.addText("Future work", { x: 6.9, y: 1.4, w: 5.8, h: 0.35, fontFace: F, fontSize: 17, bold: true, color: ACC, margin: 0 });
-  bullets(s, ["운영자가 승인한 메시지만 실제 문자·카톡 시스템으로 발송",
-              "미답변 질문을 바로 지식베이스에 더하는 화면",
-              "정답표 기반 자동 채점 (오프라인 · Claude · gpt-4o-mini)",
-              "운영자 명령도 LangGraph로 병렬 실행·재계획",
-              "셔틀 위치 같은 실시간 정보 도구"], 6.9, 1.85, 5.8, 3.6, 14);
+  const s = base("감사합니다", "AI에이전트서비스개발  ·  최종 프로젝트");
+  s.addText(D.title, { x: X, y: 1.35, w: 9.3, h: 0.5, fontFace: FB, fontSize: 24, bold: true, color: INK, margin: 0 });
+  s.addText(D.author_name, { x: X, y: 1.95, w: 9.3, h: 0.35, fontFace: F, fontSize: 16, color: MUTED, margin: 0 });
+  s.addText("시연 영상", { x: X, y: 2.6, w: 9.0, h: 0.3, fontFace: F, fontSize: 13, color: ACC, bold: true, margin: 0 });
+  s.addText(D.video, { x: X, y: 2.95, w: 9.0, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  s.addText("소스 코드 · 문서", { x: X, y: 3.5, w: 9.0, h: 0.3, fontFace: F, fontSize: 13, color: ACC, bold: true, margin: 0 });
+  s.addText(D.github, { x: X, y: 3.85, w: 9.0, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  qr(s, D.qr_video, 10.7, 2.5, "시연 영상");
+  qr(s, D.qr_github, 10.7, 4.55, "GitHub 저장소");
 }
-// 11. GitHub
-{
-  const s = base("소스 코드와 문서", "GitHub");
-  s.addText(D.github, { x: X, y: 1.5, w: 9.5, h: 0.45, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
-  bullets(s, ["src/ — Streamlit 앱과 에이전트 (.py)", "tests/ — 회귀 테스트 36개 (키 없이 실행)",
-              "docs/dev-doc.pdf — 개발 문서 · docs/results/ — 실측 결과", "README.md — 3줄 설치 · 데모 GIF · 아키텍처"], X, 2.3, 9.0, 2.8, 15);
-  qr(s, D.qr_github, 10.6, 2.0, "GitHub 저장소");
-  s.addText("감사합니다", { x: X, y: 5.8, w: 6, h: 0.7, fontFace: FB, fontSize: 30, bold: true, color: INK, margin: 0 });
-}
+
 pres.writeFile({ fileName: D.out }).then(() => console.log("saved", D.out));
 """
 
-with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
-    f.write(JS)
-subprocess.run(["node", f.name, json.dumps(DATA, ensure_ascii=False)], check=True,
-               env={**__import__("os").environ, "NODE_PATH": subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()})
-
 
 def strip_bullet_size(path: Path) -> None:
-    """PptxGenJS 가 글머리표에 쓰는 buSzPct val="100000" 은 스키마 검사에 걸려서 지웁니다 (기본 크기와 같음)."""
+    """PptxGenJS가 글머리표에 쓰는 buSzPct val="100000"은 스키마 검사에 걸려서 지웁니다."""
     import zipfile
 
     from lxml import etree
+
     ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
     tmp = path.with_suffix(".tmp.pptx")
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
@@ -236,5 +399,5 @@ def strip_bullet_size(path: Path) -> None:
     tmp.replace(path)
 
 
-strip_bullet_size(OUT)
-print("saved", OUT.relative_to(ROOT))
+if __name__ == "__main__":
+    main()
