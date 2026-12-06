@@ -53,6 +53,15 @@ def fit(path: Path, x, y, w, h):
             "w": round(fw, 3), "h": round(fh, 3)}
 
 
+def _fit_paste(canvas: Image.Image, im: Image.Image, box: tuple[int, int, int, int]) -> None:
+    """box=(x, y, w, h) 안에 여백을 두고 이미지를 비율 유지로 붙입니다."""
+    x, y, w, h = box
+    s = min(w / im.width, h / im.height)
+    nw, nh = int(im.width * s), int(im.height * s)
+    im2 = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas.paste(im2, (x + (w - nw) // 2, y + (h - nh) // 2))
+
+
 def prepare_images() -> None:
     """PPT에 넣을 대표·실행 화면을 만듭니다. 전화번호·예시 이름 칸은 잘라 냅니다."""
     SLIDE_IMG.mkdir(exist_ok=True)
@@ -60,16 +69,38 @@ def prepare_images() -> None:
     w, h = home.size
     # 발신자(가상 번호) 칸이 나오기 전까지만 — 작품 첫화면(제목·탭·입력)
     home.crop((int(w * 0.20), 0, w, int(h * 0.40))).save(SLIDE_IMG / "hero.png")
+
+    # 요금 화면: 왼쪽 가상 번호는 빼고, 처리 단계와 노란 답장을 나란히 붙여 글자를 키웁니다.
     fee = Image.open(IMG / "02_inquiry_fee.png")
     fw, fh = fee.size
-    # 오른쪽 결과 칸만 (왼쪽 입력 칸의 가상 번호가 보이지 않게)
-    fee.crop((int(fw * 0.585), 0, fw, fh)).save(SLIDE_IMG / "shot_fee.png")
-    for src, dst in (
-        ("12_chat_multilang.png", "shot_multi.png"),
-        ("14_recovery_panel.png", "shot_recovery.png"),
-        ("15_operator_impossible.png", "shot_refuse.png"),
-    ):
-        Image.open(IMG / src).convert("RGB").save(SLIDE_IMG / dst)
+    panel = fee.crop((int(fw * 0.585), 0, fw, fh))
+    steps = panel.crop((18, 68, 600, 492))
+    answer = panel.crop((10, 522, 500, 825))  # "보낼 답장"부터 (위 처리시간 잘림 방지)
+    # 슬라이드 이미지 칸(12.2 x 5.32인치)과 같은 비율
+    ch = 1000
+    cw = int(round(ch * 12.2 / 5.32))
+    pad, gap = 36, 32
+    canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
+    half_w = (cw - pad * 2 - gap) // 2
+    box_h = ch - pad * 2
+    _fit_paste(canvas, steps, (pad, pad, half_w, box_h))
+    _fit_paste(canvas, answer, (pad + half_w + gap, pad, half_w, box_h))
+    canvas.save(SLIDE_IMG / "shot_fee.png")
+
+    # 다국어: 왼쪽 사이드바와 아래 입력창을 잘라 영어 답장·처리 단계만 남깁니다.
+    multi = Image.open(IMG / "12_chat_multilang.png")
+    mw, mh = multi.size
+    multi.crop((360, 8, 1565, 625)).save(SLIDE_IMG / "shot_multi.png")
+
+    # 장애 대응: 답장과 빨강·노랑·초록 복구 표시, 경고 로그만 남깁니다.
+    rec = Image.open(IMG / "14_recovery_panel.png")
+    rec.crop((40, 70, 1230, 580)).save(SLIDE_IMG / "shot_recovery.png")
+    # 하이라이트 슬라이드용: 옆 설명과 맞춰 처리 단계까지 조금 더 넣습니다.
+    rec.crop((40, 70, 1230, 900)).save(SLIDE_IMG / "shot_recovery_hl.png")
+
+    # 처리 불가: 위쪽 이전 작업 결과와 빈 입력창을 자르고 거절 안내만 남깁니다.
+    ref = Image.open(IMG / "15_operator_impossible.png")
+    ref.crop((40, 250, 1240, 720)).save(SLIDE_IMG / "shot_refuse.png")
 
 
 def main() -> None:
@@ -97,11 +128,11 @@ def main() -> None:
         "growth": fit(IMG / "diagram_growth.png", 6.85, 2.15, 6.0, 3.6),
         "arch": fit(IMG / "diagram_architecture.png", 6.9, 1.4, 5.8, 5.4),
         "graph": fit(IMG / "diagram_langgraph_flow.png", 7.3, 1.35, 5.4, 5.5),
-        "fee": fit(SLIDE_IMG / "shot_fee.png", 0.5, 1.25, 6.1, 5.15),
-        "multi": fit(SLIDE_IMG / "shot_multi.png", 6.75, 1.25, 6.1, 5.15),
-        "recovery": fit(SLIDE_IMG / "shot_recovery.png", 0.5, 1.25, 6.1, 5.15),
-        "refuse": fit(SLIDE_IMG / "shot_refuse.png", 6.75, 1.25, 6.1, 5.15),
-        "recovery_big": fit(SLIDE_IMG / "shot_recovery.png", 0.55, 1.4, 7.6, 5.4),
+        "fee": fit(SLIDE_IMG / "shot_fee.png", 0.55, 1.15, 12.2, 5.32),
+        "multi": fit(SLIDE_IMG / "shot_multi.png", 0.55, 1.15, 12.2, 5.32),
+        "recovery": fit(SLIDE_IMG / "shot_recovery.png", 0.55, 1.15, 12.2, 5.32),
+        "refuse": fit(SLIDE_IMG / "shot_refuse.png", 0.55, 1.15, 12.2, 5.32),
+        "recovery_big": fit(SLIDE_IMG / "shot_recovery_hl.png", 0.55, 1.4, 7.6, 5.4),
         "arch_ref": fit(IMG / "diagram_architecture.png", 0.5, 1.65, 6.6, 5.15),
         "graph_ref": fit(IMG / "diagram_langgraph_flow.png", 7.3, 1.65, 5.4, 5.15),
     }
@@ -310,23 +341,35 @@ function arrowV(s, x, y) {
     { x: X, y: 6.72, w: 11.5, h: 0.35, fontFace: F, fontSize: 16, color: MUTED, margin: 0 });
 }
 
-// 8. 03 실행 화면 (1/2)
+// 8. 03 실행 화면 ①
 {
-  const s = base("실행 화면 ① ②", "03 이미지·영상·링크  ·  실행 화면 2~4장");
-  img(s, D.fee); img(s, D.multi);
-  s.addText("① 숙소 요금 문의 — 도구로 계산한 근거 답장", { x: 0.5, y: 6.55, w: 6.1, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
-  s.addText("② 영어 문의 — 한국어로 처리한 뒤 다시 번역", { x: 6.75, y: 6.55, w: 6.1, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  const s = base("실행 화면 ①", "03 이미지·영상·링크  ·  실행 화면 1/4");
+  img(s, D.fee);
+  s.addText("① 숙소 요금 문의 — 도구로 계산한 근거 답장", { x: X, y: 6.55, w: W, h: 0.42, fontFace: F, fontSize: 18, color: INK, margin: 0 });
 }
 
-// 9. 03 실행 화면 (2/2)
+// 9. 03 실행 화면 ②
 {
-  const s = base("실행 화면 ③ ④", "03 이미지·영상·링크  ·  실행 화면 2~4장");
-  img(s, D.recovery); img(s, D.refuse);
-  s.addText("③ 장애 대응 — 실패 후 규칙 모드로 복구", { x: 0.5, y: 6.55, w: 6.1, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
-  s.addText("④ 처리 불가 — 범위 밖 요청은 거절하고 이유를 안내", { x: 6.75, y: 6.55, w: 6.1, h: 0.35, fontFace: F, fontSize: 16, color: INK, margin: 0 });
+  const s = base("실행 화면 ②", "03 이미지·영상·링크  ·  실행 화면 2/4");
+  img(s, D.multi);
+  s.addText("② 영어 문의 — 한국어로 처리한 뒤 다시 번역", { x: X, y: 6.55, w: W, h: 0.42, fontFace: F, fontSize: 18, color: INK, margin: 0 });
 }
 
-// 10. 03 시연 영상
+// 10. 03 실행 화면 ③
+{
+  const s = base("실행 화면 ③", "03 이미지·영상·링크  ·  실행 화면 3/4");
+  img(s, D.recovery);
+  s.addText("③ 장애 대응 — 실패 후 규칙 모드로 복구", { x: X, y: 6.55, w: W, h: 0.42, fontFace: F, fontSize: 18, color: INK, margin: 0 });
+}
+
+// 11. 03 실행 화면 ④
+{
+  const s = base("실행 화면 ④", "03 이미지·영상·링크  ·  실행 화면 4/4");
+  img(s, D.refuse);
+  s.addText("④ 처리 불가 — 범위 밖 요청은 거절하고 이유를 안내", { x: X, y: 6.55, w: W, h: 0.42, fontFace: F, fontSize: 18, color: INK, margin: 0 });
+}
+
+// 12. 03 시연 영상
 {
   const s = base("시연 영상", "03 이미지·영상·링크  ·  시연 영상");
   s.addText(D.video, { x: X, y: 1.25, w: 9.4, h: 0.4, fontFace: F, fontSize: 20, bold: true, color: ACC, margin: 0 });
@@ -351,7 +394,7 @@ function arrowV(s, x, y) {
   qr(s, D.qr_video, 10.7, 1.4, "시연 영상");
 }
 
-// 11. 03 공개 링크
+// 13. 03 공개 링크
 {
   const s = base("서비스 공개 링크", "03 이미지·영상·링크  ·  공개 링크");
   s.addText("일반인이 볼 수 있는 주소는 GitHub 공개 저장소입니다. 별도의 상시 운영 URL은 없습니다.",
@@ -366,7 +409,7 @@ function arrowV(s, x, y) {
   qr(s, D.qr_github, 10.7, 1.9, "GitHub 저장소");
 }
 
-// 12. 참고: LangGraph 흐름 (큰 글씨)
+// 14. 참고: LangGraph 흐름 (큰 글씨)
 {
   const s = base("문의가 처리되는 흐름", "참고  ·  구조");
   s.addText("정상 경로", { x: X, y: 1.2, w: W, h: 0.35, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
@@ -401,7 +444,7 @@ function arrowV(s, x, y) {
     { x: X, y: 6.35, w: W, h: 0.4, fontFace: F, fontSize: 16, color: MUTED, margin: 0 });
 }
 
-// 13. 하이라이트
+// 15. 하이라이트
 {
   const s = base("실패해도 참석자는 답을 받습니다", "참고  ·  하이라이트");
   img(s, D.recovery_big);
@@ -413,7 +456,7 @@ function arrowV(s, x, y) {
   ], 8.35, 1.5, 4.4, 5.0, 16);
 }
 
-// 14. 실측 결과
+// 16. 실측 결과
 {
   const s = base("실제 Claude 실행으로 확인한 숫자", "참고  ·  결과");
   const stats = [
@@ -432,7 +475,7 @@ function arrowV(s, x, y) {
     { x: X, y: 4.9, w: W, h: 0.9, fontFace: F, fontSize: 16, color: MUTED, margin: 0 });
 }
 
-// 15. 회고
+// 17. 회고
 {
   const s = base("회고와 앞으로의 계획", "참고  ·  회고");
   s.addText("배운 점", { x: X, y: 1.25, w: 5.8, h: 0.4, fontFace: F, fontSize: 18, bold: true, color: ACC, margin: 0 });
@@ -451,7 +494,7 @@ function arrowV(s, x, y) {
   ], 6.9, 1.8, 5.8, 4.6, 16);
 }
 
-// 16. 닫는 장
+// 18. 닫는 장
 {
   const s = base("감사합니다", "AI에이전트서비스개발  ·  최종 프로젝트");
   s.addText(D.title, { x: X, y: 1.3, w: 9.3, h: 0.5, fontFace: FB, fontSize: 24, bold: true, color: INK, margin: 0 });
